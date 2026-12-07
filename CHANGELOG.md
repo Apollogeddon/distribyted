@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.1](https://github.com/Apollogeddon/distribyted/compare/v1.3.0...v1.3.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** Bump alpine ([#186](https://github.com/Apollogeddon/distribyted/issues/186)) ([01e5a88](https://github.com/Apollogeddon/distribyted/commit/01e5a8840a67f7f1c1239b3ea1f9a6f7330731f0))
+* **deps:** Bump github.com/a-h/templ ([#187](https://github.com/Apollogeddon/distribyted/issues/187)) ([1d8ff6b](https://github.com/Apollogeddon/distribyted/commit/1d8ff6bd4ecf1cac4cc19022a16ce1b12e8c574d))
+* **deps:** Bump github.com/pion/dtls/v3 from 3.1.13 to 3.1.14 ([#193](https://github.com/Apollogeddon/distribyted/issues/193)) ([52ee5ef](https://github.com/Apollogeddon/distribyted/commit/52ee5efbe9ccc5c84b7e9643303c46b9aca81a07))
+* **deps:** Bump github.com/pion/dtls/v3 from 3.1.14 to 3.1.16 ([#194](https://github.com/Apollogeddon/distribyted/issues/194)) ([4d6aa4c](https://github.com/Apollogeddon/distribyted/commit/4d6aa4c0cfff85a658e1d1c107b22169bef9b898))
+* **deps:** Bump github.com/pion/dtls/v3 from 3.1.4 to 3.1.13 ([#191](https://github.com/Apollogeddon/distribyted/issues/191)) ([3ca136e](https://github.com/Apollogeddon/distribyted/commit/3ca136e88401731ea8cc8bd8a43fbefa46af1e1e))
+
 ## [1.3.0](https://github.com/Apollogeddon/distribyted/compare/v1.2.0...v1.3.0) (2026-11-03)
 
 
