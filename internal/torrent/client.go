@@ -2,12 +2,12 @@ package torrent
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"time"
 
 	"github.com/anacrolix/dht/v2"
 	"github.com/anacrolix/dht/v2/bep44"
-	tlog "github.com/anacrolix/log"
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/storage"
 	"github.com/rs/zerolog/log"
@@ -67,10 +67,8 @@ func NewClient(st storage.ClientImpl, fis bep44.Store, cfg *config.TorrentGlobal
 
 	l := log.Logger.With().Str("component", "torrent-client").Logger()
 
-	tl := tlog.NewLogger()
-	tl.SetHandlers(&dlog.Torrent{L: l})
-	// the client bridges its older Logger from Slogger, so both reach the same handler
-	torrentCfg.Slogger = tl.Slogger()
+	// the client bridges its older Logger from Slogger, so both reach this handler
+	torrentCfg.Slogger = slog.New(&dlog.Slog{L: l})
 
 	torrentCfg.ConfigureAnacrolixDhtServer = func(cfg *dht.ServerConfig) {
 		cfg.Store = fis
