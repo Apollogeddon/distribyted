@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/Apollogeddon/distribyted/compare/v1.4.0...v1.4.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **deps:** Bump github.com/anacrolix/torrent from 1.66.0 to 1.66.2 ([#200](https://github.com/Apollogeddon/distribyted/issues/200)) ([871e95d](https://github.com/Apollogeddon/distribyted/commit/871e95d94e359ea0cdb546fdc9d5590137f12066))
+
 ## [1.4.0](https://github.com/Apollogeddon/distribyted/compare/v1.3.0...v1.4.0) (2026-12-17)
 
 
