@@ -161,8 +161,11 @@ func NewService(loaders []loader.Loader, db loader.LoaderAdder, stats *Stats, c 
 		peersOffered:           make(map[string]time.Time),
 	}
 
-	go s.runHealthLogger()
-	go s.runPeerRecorder()
+	// both loops read stats, which some callers, tests among them, don't give
+	if stats != nil {
+		go s.runHealthLogger()
+		go s.runPeerRecorder()
+	}
 
 	return s
 }
