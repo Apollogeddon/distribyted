@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/hex"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -70,7 +71,8 @@ func GetCacheUsage(fc *PieceCache, ts map[string]fs.Torrent) CacheUsage {
 		return u
 	}
 	fc.WalkItems(func(it filecache.ItemInfo) {
-		p := string(it.Path)
+		// pieces are keyed by their OS path
+		p := filepath.ToSlash(string(it.Path))
 		if path.Dir(p) != completedDir {
 			return
 		}

@@ -166,14 +166,9 @@ func (c *PieceCache) Remove(p string) error {
 	return err
 }
 
-// forget removes the piece at p from fc. A cache keys the pieces it found on disk at start by
-// their OS path, so on Windows those are only forgotten under backslashes.
+// forget removes the piece at p from fc, which keys pieces by their OS path.
 func forget(fc *filecache.Cache, p string) error {
-	err := fc.Remove(p)
-	if native := filepath.FromSlash(p); native != p {
-		err = errors.Join(err, fc.Remove(native))
-	}
-	return err
+	return fc.Remove(filepath.FromSlash(p))
 }
 
 // capacity is what the client is told the cache holds.
@@ -244,7 +239,7 @@ func (c *PieceCache) moveToProtected(hexHash string) {
 	}
 	// the main cache forgets the piece, the protected one learns of it
 	_ = forget(c.main, key)
-	if f, err := c.protected.OpenFile(key, os.O_RDONLY); err == nil {
+	if f, err := c.protected.OpenFile(filepath.FromSlash(key), os.O_RDONLY); err == nil {
 		_ = f.Close()
 	}
 }
@@ -267,14 +262,16 @@ type routedProvider struct {
 	main, protected, partial resource.Provider
 }
 
+// NewInstance keys complete pieces by their OS path, as a cache does those it finds at start,
+// so on Windows a piece isn't counted twice once it's read again.
 func (p routedProvider) NewInstance(loc string) (resource.Instance, error) {
 	if loc == partialDir || len(loc) > len(partialDir) && loc[:len(partialDir)+1] == partialDir+"/" {
 		return p.partial.NewInstance(loc)
 	}
 	if p.protected != nil && path.Dir(loc) == completedDir && p.c.isStart(path.Base(loc)) {
-		return p.protected.NewInstance(loc)
+		return p.protected.NewInstance(filepath.FromSlash(loc))
 	}
-	return p.main.NewInstance(loc)
+	return p.main.NewInstance(filepath.FromSlash(loc))
 }
 
 // protectingClient tells the cache each torrent's start pieces as it opens, before any piece
