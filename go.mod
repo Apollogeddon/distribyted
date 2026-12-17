@@ -9,7 +9,7 @@ require (
 	github.com/anacrolix/generics v0.3.0
 	github.com/anacrolix/log v0.18.0
 	github.com/anacrolix/missinggo/v2 v2.13.0
-	github.com/anacrolix/torrent v1.66.0
+	github.com/anacrolix/torrent v1.66.2
 	github.com/bodgit/sevenzip v1.6.5
 	github.com/dgraph-io/badger/v4 v4.9.6
 	github.com/dustin/go-humanize v1.1.0
