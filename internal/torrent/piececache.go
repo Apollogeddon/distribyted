@@ -166,9 +166,14 @@ func (c *PieceCache) Remove(p string) error {
 	return err
 }
 
-// forget removes the piece at p from fc, which keys pieces by their OS path.
+// forget removes the piece at p from fc. Pieces are keyed by their OS path, but one opened
+// through the cache directly is keyed as given, so on Windows both are forgotten.
 func forget(fc *filecache.Cache, p string) error {
-	return fc.Remove(filepath.FromSlash(p))
+	err := fc.Remove(p)
+	if native := filepath.FromSlash(p); native != p {
+		err = errors.Join(err, fc.Remove(native))
+	}
+	return err
 }
 
 // capacity is what the client is told the cache holds.
