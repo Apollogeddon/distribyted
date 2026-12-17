@@ -57,19 +57,31 @@ func OpenPieceCache(mainRoot, protectedRoot string, percent int64) (*PieceCache,
 			return nil, err
 		}
 	}
-	main, err := filecache.NewCache(mainRoot)
+	main, err := NewFileCache(mainRoot)
 	if err != nil {
 		return nil, err
 	}
 	c := &PieceCache{main: main, mainRoot: mainRoot, protectedRoot: protectedRoot, starts: map[string]struct{}{}}
 	if percent > 0 {
-		c.protected, err = filecache.NewCache(protectedRoot)
+		c.protected, err = NewFileCache(protectedRoot)
 		if err != nil {
 			return nil, err
 		}
 		c.percent = min(percent, 90)
 	}
 	return c, nil
+}
+
+// NewFileCache opens the cache at root once it has found what's already there. Its scan runs in
+// the background, and a file written meanwhile is counted twice on Windows, where the scan keys
+// it by backslashes.
+func NewFileCache(root string) (*filecache.Cache, error) {
+	fc, err := filecache.NewCache(root)
+	if err != nil {
+		return nil, err
+	}
+	fc.Info() // waits for the scan
+	return fc, nil
 }
 
 // moveAll moves every complete piece under from into to, leaving from empty.

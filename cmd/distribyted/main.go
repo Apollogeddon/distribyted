@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/anacrolix/missinggo/v2/filecache"
 	"github.com/anacrolix/torrent/storage"
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v2"
@@ -215,7 +214,7 @@ func initStorageLayer(conf *config.Root) (storageLayer, error) {
 	}
 
 	// pieces still downloading, out of reach of fc's eviction (torrent.PieceStorage)
-	partial, err := filecache.NewCache(filepath.Join(conf.Torrent.MetadataFolder, "cache-partial"))
+	partial, err := torrent.NewFileCache(filepath.Join(conf.Torrent.MetadataFolder, "cache-partial"))
 	if err != nil {
 		return storageLayer{}, fmt.Errorf("error creating partial piece cache: %w", err)
 	}

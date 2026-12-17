@@ -34,7 +34,7 @@ func cachePiece(t *testing.T, fc *filecache.Cache, b byte, size int) {
 }
 
 func TestCacheUsage(t *testing.T) {
-	fc, err := filecache.NewCache(t.TempDir())
+	fc, err := NewFileCache(t.TempDir())
 	require.NoError(t, err)
 	dune, heat := cacheTorrent("Dune", 0x10, 3), cacheTorrent("Heat", 0x40, 2)
 	ts := map[string]fs.Torrent{"dune": dune, "heat": heat}

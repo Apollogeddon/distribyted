@@ -257,7 +257,7 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 	case resourcePieces:
 		cf := filepath.Join(actualTempDir, "cache")
 		var err error
-		fc, err = filecache.NewCache(cf)
+		fc, err = dtorrent.NewFileCache(cf)
 		if err != nil {
 			return nil, err
 		}
@@ -292,7 +292,7 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 				fc = pieces.Main()
 			}
 			pieces.SetCapacity(capacity)
-			partial, err := filecache.NewCache(filepath.Join(actualTempDir, "cache-partial"))
+			partial, err := dtorrent.NewFileCache(filepath.Join(actualTempDir, "cache-partial"))
 			if err != nil {
 				return nil, err
 			}
@@ -302,7 +302,7 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 	default:
 		cf := filepath.Join(actualTempDir, "cache")
 		var err error
-		fc, err = filecache.NewCache(cf)
+		fc, err = dtorrent.NewFileCache(cf)
 		if err != nil {
 			return nil, err
 		}

@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anacrolix/missinggo/v2/filecache"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
 	"github.com/stretchr/testify/require"
@@ -34,11 +33,11 @@ func TestPieceStorage_EvictionKeepsPartialPieces(t *testing.T) {
 	info := metainfo.Info{PieceLength: pieceLen}
 	require.NoError(t, info.BuildFromFilePath(name))
 
-	cache, err := filecache.NewCache(filepath.Join(dir, "cache"))
+	cache, err := NewFileCache(filepath.Join(dir, "cache"))
 	require.NoError(t, err)
 	_ = cache.Info() // wait out the cache's first scan
 	cache.SetCapacity(4 * pieceLen)
-	partial, err := filecache.NewCache(filepath.Join(dir, "partial"))
+	partial, err := NewFileCache(filepath.Join(dir, "partial"))
 	require.NoError(t, err)
 	_ = partial.Info()
 

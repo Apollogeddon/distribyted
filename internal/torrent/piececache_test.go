@@ -52,7 +52,7 @@ func isStartPiece(i int) bool { return i < 8 || i >= 30 }
 
 func (f *cacheFixture) open(t *testing.T, c *PieceCache) *storage.Torrent {
 	t.Helper()
-	partial, err := filecache.NewCache(filepath.Join(f.dir, "partial"))
+	partial, err := NewFileCache(filepath.Join(f.dir, "partial"))
 	require.NoError(t, err)
 	_ = partial.Info()
 	tor, err := storage.NewClient(PieceStorage(c, partial, time.Minute)).OpenTorrent(t.Context(), &f.info, metainfo.Hash{1})

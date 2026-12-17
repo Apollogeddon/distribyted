@@ -44,7 +44,7 @@ func cacheFile(t *testing.T, fc *filecache.Cache, b byte, size int) {
 }
 
 func TestCachePage(t *testing.T) {
-	fc, err := filecache.NewCache(t.TempDir())
+	fc, err := dtorrent.NewFileCache(t.TempDir())
 	require.NoError(t, err)
 	fc.SetCapacity(4 << 20)
 	ss := dtorrent.NewStats()
