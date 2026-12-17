@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.4.0](https://github.com/Apollogeddon/distribyted/compare/v1.3.0...v1.4.0) (2026-12-17)
+
+
+### Features
+
+* Protect files' starts in the cache, prepare the next episode only after real play, hold back readahead for probes, and show what was downloaded and why ([#180](https://github.com/Apollogeddon/distribyted/issues/180)) ([d119d46](https://github.com/Apollogeddon/distribyted/commit/d119d469151c085791deab003b288136526d0cdf))
+
+
+### Bug Fixes
+
+* **deps:** Bump alpine ([#186](https://github.com/Apollogeddon/distribyted/issues/186)) ([01e5a88](https://github.com/Apollogeddon/distribyted/commit/01e5a8840a67f7f1c1239b3ea1f9a6f7330731f0))
+* **deps:** Bump github.com/a-h/templ ([#187](https://github.com/Apollogeddon/distribyted/issues/187)) ([1d8ff6b](https://github.com/Apollogeddon/distribyted/commit/1d8ff6bd4ecf1cac4cc19022a16ce1b12e8c574d))
+* **deps:** Bump github.com/klauspost/compress from 1.19.0 to 1.20.2 ([#196](https://github.com/Apollogeddon/distribyted/issues/196)) ([2bb535b](https://github.com/Apollogeddon/distribyted/commit/2bb535b5855468086f7351f018a371ec53bd8ef2))
+* **deps:** Bump github.com/klauspost/compress from 1.20.2 to 1.20.5 ([#197](https://github.com/Apollogeddon/distribyted/issues/197)) ([d5c7970](https://github.com/Apollogeddon/distribyted/commit/d5c7970ce4140d11f8ee5079a31963b9c41f3303))
+* **deps:** Bump github.com/pion/dtls/v3 from 3.1.13 to 3.1.14 ([#193](https://github.com/Apollogeddon/distribyted/issues/193)) ([52ee5ef](https://github.com/Apollogeddon/distribyted/commit/52ee5efbe9ccc5c84b7e9643303c46b9aca81a07))
+* **deps:** Bump github.com/pion/dtls/v3 from 3.1.14 to 3.1.16 ([#194](https://github.com/Apollogeddon/distribyted/issues/194)) ([4d6aa4c](https://github.com/Apollogeddon/distribyted/commit/4d6aa4c0cfff85a658e1d1c107b22169bef9b898))
+* **deps:** Bump github.com/pion/dtls/v3 from 3.1.4 to 3.1.13 ([#191](https://github.com/Apollogeddon/distribyted/issues/191)) ([3ca136e](https://github.com/Apollogeddon/distribyted/commit/3ca136e88401731ea8cc8bd8a43fbefa46af1e1e))
+* **deps:** Bump the dependencies group across 1 directory with 7 updates ([#195](https://github.com/Apollogeddon/distribyted/issues/195)) ([3d4ec95](https://github.com/Apollogeddon/distribyted/commit/3d4ec953ccd21ecdfff08a2fcff73669340a04df))
+* Hand the torrent client a slog logger, and refresh the docs module's tool pins ([#199](https://github.com/Apollogeddon/distribyted/issues/199)) ([c215c82](https://github.com/Apollogeddon/distribyted/commit/c215c8242d2c4c4eea7cadf0751117891451986d))
+
 ## [1.3.0](https://github.com/Apollogeddon/distribyted/compare/v1.2.0...v1.3.0) (2026-11-03)
 
 
