@@ -71,7 +71,8 @@ jobs:
       version: ${{ needs.version.outputs.tag_name }}
       platforms: ${{ needs.version.outputs.new_release_published == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
       dockerfile: build/Dockerfile
-      qemu: true
+      # only arm64 is emulated, and setting it up pulls from Docker Hub, which rate-limits runners
+      qemu: ${{ needs.version.outputs.new_release_published == 'true' }}
       build_args: BUILD=${{ github.sha }}
       tags: |
         type=ref,event=branch

@@ -1,4 +1,4 @@
-FROM techknowlogick/xgo:go-1.27.4
+FROM techknowlogick/xgo:go-1.27.5
 
 # add 32-bit and 64-bit architectures and install 7zip
 RUN \
