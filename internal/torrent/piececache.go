@@ -159,9 +159,19 @@ func (c *PieceCache) Stat(p string) (os.FileInfo, error) {
 
 // Remove removes the piece at p from both caches.
 func (c *PieceCache) Remove(p string) error {
-	err := c.main.Remove(p)
+	err := forget(c.main, p)
 	if c.protected != nil {
-		err = errors.Join(err, c.protected.Remove(p))
+		err = errors.Join(err, forget(c.protected, p))
+	}
+	return err
+}
+
+// forget removes the piece at p from fc. A cache keys the pieces it found on disk at start by
+// their OS path, so on Windows those are only forgotten under backslashes.
+func forget(fc *filecache.Cache, p string) error {
+	err := fc.Remove(p)
+	if native := filepath.FromSlash(p); native != p {
+		err = errors.Join(err, fc.Remove(native))
 	}
 	return err
 }
@@ -221,7 +231,7 @@ func (c *PieceCache) moveToProtected(hexHash string) {
 		return
 	}
 	if _, err := c.protected.Stat(key); err == nil {
-		_ = c.main.Remove(key)
+		_ = forget(c.main, key)
 		return
 	}
 	to := filepath.Join(c.protectedRoot, filepath.FromSlash(key))
@@ -233,7 +243,7 @@ func (c *PieceCache) moveToProtected(hexHash string) {
 		return
 	}
 	// the main cache forgets the piece, the protected one learns of it
-	_ = c.main.Remove(key)
+	_ = forget(c.main, key)
 	if f, err := c.protected.OpenFile(key, os.O_RDONLY); err == nil {
 		_ = f.Close()
 	}
