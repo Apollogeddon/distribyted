@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/Apollogeddon/distribyted/compare/v1.4.1...v1.4.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **deps:** Bump go.opentelemetry.io/otel/trace from 1.42.0 to 1.47.0 ([#183](https://github.com/Apollogeddon/distribyted/issues/183)) ([450569c](https://github.com/Apollogeddon/distribyted/commit/450569cccf62acebea640f3b15350704bf8fa7f8))
+
 ## [1.4.1](https://github.com/Apollogeddon/distribyted/compare/v1.4.0...v1.4.1) (2026-12-17)
 
 
