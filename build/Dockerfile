@@ -28,7 +28,7 @@ RUN go tool -modfile=.forgego/task/go.mod task build BIN_OUTPUT=/bin/distribyted
 #===============
 
 # pinned to a release and its digest, so a rebuild can't change the base unseen; Dependabot proposes updates
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # Install only runtime dependencies
 RUN apk add --no-cache fuse libstdc++ libgcc
