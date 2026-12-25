@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.5.0](https://github.com/Apollogeddon/distribyted/compare/v1.4.1...v1.5.0) (2026-12-25)
+
+
+### Features
+
+* Choose the files of a torrent through the qBittorrent API ([#204](https://github.com/Apollogeddon/distribyted/issues/204)) ([3248a87](https://github.com/Apollogeddon/distribyted/commit/3248a879ce809e68c7b5cafbd89491ea9e9248fa))
+
+
+### Bug Fixes
+
+* **deps:** Bump alpine in /build in the non-major group ([#203](https://github.com/Apollogeddon/distribyted/issues/203)) ([7634da8](https://github.com/Apollogeddon/distribyted/commit/7634da89944023bc50f239f398734d489ad8ca3d))
+* **deps:** Bump go.opentelemetry.io/otel/trace from 1.42.0 to 1.47.0 ([#183](https://github.com/Apollogeddon/distribyted/issues/183)) ([450569c](https://github.com/Apollogeddon/distribyted/commit/450569cccf62acebea640f3b15350704bf8fa7f8))
+
 ## [1.4.1](https://github.com/Apollogeddon/distribyted/compare/v1.4.0...v1.4.1) (2026-12-17)
 
 
