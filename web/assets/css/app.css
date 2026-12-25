@@ -169,43 +169,46 @@ button, input, select { font: inherit; color: inherit; }
   border-top: 1px solid var(--border);
 }
 .sidebar-foot form { margin: 0; }
-.sidebar .sidebar-close { display: none; margin-left: auto; }
 
 .main { flex: 1; min-width: 0; margin-left: var(--sidebar); }
 
-.topbar { display: none; }
+.topbar, .tabs { display: none; }
 
 .content {
   max-width: 1200px; margin: 0 auto;
   padding: 2rem 2rem 4rem;
 }
 .content > * + * { margin-top: 1.5rem; }
-
-.backdrop { display: none; }
+/* the banners take no room while they have nothing to say */
+.content > [hidden] + *,
+.content > .banner-stack:empty + * { margin-top: 0; }
 
 @media (max-width: 899.98px) {
   .main { margin-left: 0; }
-  .sidebar {
-    transform: translateX(-100%);
-    transition: transform 0.2s ease;
-    box-shadow: var(--shadow-lg);
-  }
-  .nav-open .sidebar { transform: none; }
-  .nav-open .backdrop {
-    display: block; position: fixed; inset: 0; z-index: 30;
-    background: var(--backdrop);
-  }
-  .sidebar .sidebar-close { display: inline-flex; }
+  .sidebar { display: none; }
   .topbar {
     position: sticky; top: 0; z-index: 20;
-    display: flex; align-items: center; gap: 0.5rem;
-    height: 56px; padding: 0 0.5rem;
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+    height: 56px; padding: 0 0.5rem 0 1rem;
     background: color-mix(in srgb, var(--surface) 88%, transparent);
     backdrop-filter: blur(8px);
     border-bottom: 1px solid var(--border);
   }
   .topbar .brand { padding: 0; font-size: 1rem; }
-  .content { padding: 1.25rem 1rem 3rem; }
+  .topbar form { margin: 0; }
+  .topbar .nav-button { justify-content: center; width: 44px; min-height: 44px; padding: 0; }
+  .topbar .nav-button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .content { padding: 1.25rem 1rem calc(88px + env(safe-area-inset-bottom)); }
+  .tabs {
+    position: fixed; inset: auto 0 0; z-index: 20; display: block;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--surface); border-top: 1px solid var(--border);
+  }
+  .tabs .nav { flex-direction: row; gap: 0; }
+  .tabs li { flex: 1; min-width: 0; }
+  .tabs .nav-link { flex-direction: column; justify-content: center; gap: 0.2rem; min-height: 56px; padding: 0.25rem; font-size: 0.75rem; }
+  .tabs .nav-link[aria-current="page"] { background: none; }
+  .tabs .nav-link.current { color: var(--accent-text); }
 }
 
 /* ---- Page header ---- */
@@ -345,6 +348,8 @@ button, input, select { font: inherit; color: inherit; }
 .toast-success > .icon { color: var(--ok); }
 .toast-error > .icon { color: var(--danger); }
 .toast-info > .icon { color: var(--info); }
+/* above the bottom tabs */
+@media (max-width: 899.98px) { .toasts { bottom: calc(72px + env(safe-area-inset-bottom)); } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---- Forms ---- */
@@ -388,6 +393,13 @@ dialog::backdrop { background: var(--backdrop); }
 dialog[open] { animation: rise 0.15s ease-out; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: -0.4rem -0.4rem 1rem 0; }
 .dialog-head h2 { font-size: 1.15rem; }
+/* the More sheet, against the bottom edge */
+dialog.sheet {
+  width: 100%; max-width: none; margin: auto 0 0;
+  padding: 1.25rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  border-width: 1px 0 0; border-radius: var(--radius) var(--radius) 0 0;
+}
+.sheet .nav-link { min-height: 48px; }
 dialog p { overflow-wrap: anywhere; color: var(--text-2); }
 
 /* ---- Dashboard ---- */
@@ -630,9 +642,6 @@ dialog:has(.combo) { overflow: visible; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-.brand-row { display: flex; align-items: center; }
-/* the theme button shows what it switches to */
-
 .brand-mark {
   display: inline-grid; place-items: center; flex: none;
   width: 30px; height: 30px; border-radius: 9px;
@@ -724,7 +733,7 @@ a.status-item:first-of-type { border-radius: 0; }
 form.filters { margin-bottom: 1rem; }
 form.filters { flex-wrap: nowrap; }
 .filters input[type="search"] { flex: 1 1 auto; min-width: 0; }
-.filters select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 50%; }
+.filters select { flex: none; width: auto; max-width: 50%; }
 .filter-count { margin: 0; color: var(--text-3); font-size: 0.875rem; }
 
 /* ---- A torrent's page ---- */

@@ -19,6 +19,19 @@ var navItems = []navItem{
 	{"logs", "/logs", "Logs", "scroll-text"},
 }
 
+// tabItems is how many of navItems the bottom tab bar on phones shows; the rest are under More.
+const tabItems = 4
+
+// underMore says whether the page is one the tab bar keeps under More.
+func underMore(active string) bool {
+	for _, item := range navItems[tabItems:] {
+		if item.Key == active {
+			return true
+		}
+	}
+	return false
+}
+
 // icon draws one of the Lucide icons in icons.go.
 templ icon(name string, class ...string) {
 	<svg class={ "icon", class } xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -46,8 +59,32 @@ templ head(title string) {
 	<meta name="htmx-config" content={ htmxConfig }/>
 }
 
-// page is the shell: the sidebar, the top bar phones get, and the dialogs and toasts the
-// scripts use. active names the sidebar entry to mark.
+// navLinks lists links to pages, marking the active one.
+templ navLinks(items []navItem, active string) {
+	for _, item := range items {
+		<li>
+			<a class="nav-link" href={ templ.SafeURL(item.Href) } if item.Key == active {
+				aria-current="page"
+			}>
+				@icon(item.Icon)
+				<span>{ item.Label }</span>
+			</a>
+		</li>
+	}
+}
+
+// logoutForm is a POST form, so another site can't log you out with a link or an image.
+templ logoutForm() {
+	<form method="post" action="/logout">
+		<button type="submit" class="nav-button">
+			@icon("log-out")
+			<span>Log out</span>
+		</button>
+	</form>
+}
+
+// page is the shell: the sidebar, the top bar and bottom tabs phones get instead, and the
+// dialogs and toasts the scripts use. active names the page to mark.
 templ page(title, active string) {
 	<!DOCTYPE html>
 	<html lang="en">
@@ -57,44 +94,21 @@ templ page(title, active string) {
 		<body>
 			<a class="skip" href="#main">Skip to content</a>
 			<div class="shell">
-				<aside id="sidebar" class="sidebar" aria-label="Main">
-					<div class="brand-row">
-						<a class="brand" href="/">@brandMark() distribyted</a>
-						<button type="button" class="btn-icon sidebar-close" data-close-nav aria-label="Close menu">
-							@icon("x")
-						</button>
-					</div>
+				<aside class="sidebar" aria-label="Main">
+					<a class="brand" href="/">@brandMark() distribyted</a>
 					<nav>
 						<ul class="nav">
-							for _, item := range navItems {
-								<li>
-									<a class="nav-link" href={ templ.SafeURL(item.Href) } if item.Key == active {
-										aria-current="page"
-									}>
-										@icon(item.Icon)
-										{ item.Label }
-									</a>
-								</li>
-							}
+							@navLinks(navItems, active)
 						</ul>
 					</nav>
 					<div class="sidebar-foot">
-						// a POST form, so another site can't log you out with a link or an image
-						<form method="post" action="/logout">
-							<button type="submit" class="nav-button">
-								@icon("log-out")
-								Log out
-							</button>
-						</form>
+						@logoutForm()
 					</div>
 				</aside>
-				<div class="backdrop" data-close-nav></div>
 				<div class="main">
 					<header class="topbar">
-						<button type="button" class="btn-icon" id="nav-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Menu">
-							@icon("menu")
-						</button>
 						<a class="brand" href="/">@brandMark() distribyted</a>
+						@logoutForm()
 					</header>
 					<main id="main" class="content">
 						<div id="offline-banner" class="alert alert-danger" role="status" hidden>
@@ -109,6 +123,25 @@ templ page(title, active string) {
 					</main>
 				</div>
 			</div>
+			<nav class="tabs" aria-label="Main">
+				<ul class="nav">
+					@navLinks(navItems[:tabItems], active)
+					<li>
+						<button type="button" class={ "nav-link", templ.KV("current", underMore(active)) } data-open-dialog="more-dialog" aria-haspopup="dialog">
+							@icon("ellipsis")
+							<span>More</span>
+						</button>
+					</li>
+				</ul>
+			</nav>
+			<dialog id="more-dialog" class="sheet" aria-labelledby="more-title">
+				@dialogHead("more-title", "More")
+				<nav aria-labelledby="more-title">
+					<ul class="nav">
+						@navLinks(navItems[tabItems:], active)
+					</ul>
+				</nav>
+			</dialog>
 			<dialog id="confirm-dialog" class="small" aria-labelledby="confirm-title" aria-describedby="confirm-body">
 				<div class="dialog-head"><h2 id="confirm-title">Please confirm</h2></div>
 				<p id="confirm-body"></p>

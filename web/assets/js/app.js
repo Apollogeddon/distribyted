@@ -1,5 +1,5 @@
-// Shared by every page, which Go renders: dialogs, the confirm dialog, toasts, the sidebar
-// on narrow screens, the theme button, the offline banner, the Add link form's file dropdown, and
+// Shared by every page, which Go renders: dialogs, the confirm dialog, toasts, the More
+// sheet on phones, the offline banner, the Add link form's file dropdown, and
 // the glue between htmx responses and them. Pages need no other script.
 (function () {
     "use strict";
@@ -55,31 +55,17 @@
     }
     D.toast = toast;
 
-    // the sidebar is a drawer on narrow screens: the menu button opens it, and its close
-    // button, the backdrop or Escape close it
-    var body = document.body;
-    var toggle = document.getElementById("nav-toggle");
-    function nav(open) {
-        body.classList.toggle("nav-open", open);
-        if (toggle) toggle.setAttribute("aria-expanded", String(open));
-        body.style.overflow = open ? "hidden" : "";
-        if (open) {
-            var first = document.querySelector("#sidebar a, #sidebar button");
-            if (first) first.focus();
-        } else if (toggle && document.activeElement && document.activeElement.closest("#sidebar")) {
-            toggle.focus();
-        }
+    // the More sheet closes on a tap outside it, and when the window grows to show the sidebar
+    var more = document.getElementById("more-dialog");
+    if (more) {
+        more.addEventListener("click", function (e) {
+            var r = more.getBoundingClientRect();
+            if (e.target === more && e.clientY < r.top) more.close();
+        });
+        window.matchMedia("(min-width: 900px)").addEventListener("change", function (e) {
+            if (e.matches && more.open) more.close();
+        });
     }
-    if (toggle) toggle.addEventListener("click", function () { nav(!body.classList.contains("nav-open")); });
-    document.addEventListener("click", function (e) {
-        if (e.target.closest("[data-close-nav]")) nav(false);
-    });
-    document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape" && body.classList.contains("nav-open")) nav(false);
-    });
-    window.matchMedia("(min-width: 900px)").addEventListener("change", function (e) {
-        if (e.matches) nav(false);
-    });
 
     var offline = {
         show: function () {

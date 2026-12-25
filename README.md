@@ -45,7 +45,7 @@ distribyted gives you access to terabytes of data instantly using minimal local 
 <tr><th>Links</th><th>Logs</th></tr>
 <tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/static/images/screenshots/links-dark.png"><img alt="Links: a file shown at a second path" src="docs/static/images/screenshots/links-light.png"></picture></td><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/static/images/screenshots/logs-dark.png"><img alt="Logs: newest first, filtered by level" src="docs/static/images/screenshots/logs-light.png"></picture></td></tr>
 <tr><th>Servers</th><th>On a phone</th></tr>
-<tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/static/images/screenshots/servers-dark.png"><img alt="Servers: a local folder shared as a torrent with its magnet link" src="docs/static/images/screenshots/servers-light.png"></picture></td><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/static/images/screenshots/mobile-dark.png"><img alt="The Routes page and the menu on a phone" src="docs/static/images/screenshots/mobile-light.png"></picture></td></tr>
+<tr><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/static/images/screenshots/servers-dark.png"><img alt="Servers: a local folder shared as a torrent with its magnet link" src="docs/static/images/screenshots/servers-light.png"></picture></td><td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/static/images/screenshots/mobile-dark.png"><img alt="The Routes page and the More sheet on a phone" src="docs/static/images/screenshots/mobile-light.png"></picture></td></tr>
 </table>
 
 </details>

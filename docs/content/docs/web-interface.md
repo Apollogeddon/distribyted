@@ -134,6 +134,7 @@ a film's name, a path or a torrent's hash.
 
 ## On a phone
 
-Below 900 pixels wide the sidebar becomes a menu.
+Below 900 pixels wide the sidebar becomes a bar along the bottom: Dashboard, Routes, Files
+and Links, with Cache, Servers and Logs under **More**. Log out is at the top right.
 
-{{< screenshot name="mobile" alt="The Routes page and the menu on a phone" >}}
+{{< screenshot name="mobile" alt="The Routes page and the More sheet on a phone" >}}
