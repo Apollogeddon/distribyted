@@ -28,6 +28,7 @@ import (
 )
 
 type mockTorrentService struct {
+	fakeFiles
 	addMagnetFunc          func(r, m string) error
 	addTorrentMetaInfoFunc func(r string, mi *metainfo.MetaInfo) error
 	removeFromHashFunc     func(r, h string) error

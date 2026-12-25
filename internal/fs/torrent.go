@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
+	"path"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,7 +26,9 @@ type TorrentFS struct {
 	ts map[string]Torrent
 	// waiting holds a channel per torrent still waiting for its metadata, closed when
 	// the torrent is removed so the goroutine waiting for it can stop
-	waiting         map[string]chan struct{}
+	waiting map[string]chan struct{}
+	// unlisted holds, per torrent, the paths of its files that folders leave out. Guarded by mu.
+	unlisted        map[string]map[string]bool
 	readTimeout     int
 	responsiveReads bool
 	log             zerolog.Logger
@@ -80,6 +84,7 @@ func NewTorrent(readTimeout int, responsiveReads bool) *TorrentFS {
 		s:               newStorage(GetSupportedFactories()),
 		ts:              make(map[string]Torrent),
 		waiting:         make(map[string]chan struct{}),
+		unlisted:        make(map[string]map[string]bool),
 		readTimeout:     readTimeout,
 		responsiveReads: responsiveReads,
 		log:             dlog.Logger("torrent-fs"),
@@ -158,6 +163,7 @@ func (fs *TorrentFS) RemoveTorrent(h string) {
 		close(removed)
 		delete(fs.waiting, h)
 	}
+	delete(fs.unlisted, h)
 	fs.mu.Unlock()
 
 	fs.s.RemoveByHash(h)
@@ -182,8 +188,34 @@ func (fs *TorrentFS) Source(filename string) (File, bool) {
 	return fs.s.Source(filename)
 }
 
-func (fs *TorrentFS) ReadDir(path string) (map[string]File, error) {
-	return fs.s.Children(path)
+// Unlist has folders leave out the torrent's files at paths, and list its others. A file left
+// out still opens: links are made again from its path after a restart, and it may be playing.
+func (fs *TorrentFS) Unlist(hash string, paths []string) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if len(paths) == 0 {
+		delete(fs.unlisted, hash)
+		return
+	}
+	set := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		set[clean(p)] = true
+	}
+	fs.unlisted[hash] = set
+}
+
+func (fs *TorrentFS) ReadDir(p string) (map[string]File, error) {
+	files, err := fs.s.Children(p)
+	if err != nil {
+		return nil, err
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	maps.DeleteFunc(files, func(name string, f File) bool {
+		tf, ok := f.(*torrentFile)
+		return ok && fs.unlisted[tf.hash][clean(path.Join(p, name))]
+	})
+	return files, nil
 }
 
 func (fs *TorrentFS) Link(oldpath, newpath string) error {

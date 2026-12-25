@@ -1,6 +1,7 @@
 package loader
 
 import (
+	"encoding/json"
 	"errors"
 	"path"
 	"slices"
@@ -20,10 +21,11 @@ import (
 var _ LoaderAdder = &DB{}
 
 const (
-	routeRootKey = "/route"
-	linkRootKey  = "/link"
-	infoRootKey  = "/info"
-	peersRootKey = "/peers"
+	routeRootKey    = "/route"
+	linkRootKey     = "/link"
+	infoRootKey     = "/info"
+	peersRootKey    = "/peers"
+	unlistedRootKey = "/unlisted"
 )
 
 type DB struct {
@@ -315,6 +317,45 @@ func (l *DB) ForgetPeers(hash string) error {
 	return l.db.Sync()
 }
 
+func (l *DB) SaveUnlisted(hash string, paths []string) error {
+	val, err := json.Marshal(paths)
+	if err != nil {
+		return err
+	}
+	err = l.db.Update(func(txn *badger.Txn) error {
+		return txn.Set([]byte(path.Join(unlistedRootKey, hash)), val)
+	})
+	if err != nil {
+		return err
+	}
+	return l.db.Sync()
+}
+
+func (l *DB) LoadUnlisted(hash string) ([]string, error) {
+	var paths []string
+	err := l.db.View(func(txn *badger.Txn) error {
+		item, err := txn.Get([]byte(path.Join(unlistedRootKey, hash)))
+		if errors.Is(err, badger.ErrKeyNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return item.Value(func(v []byte) error { return json.Unmarshal(v, &paths) })
+	})
+	return paths, err
+}
+
+func (l *DB) ForgetUnlisted(hash string) error {
+	err := l.db.Update(func(txn *badger.Txn) error {
+		return txn.Delete([]byte(path.Join(unlistedRootKey, hash)))
+	})
+	if err != nil {
+		return err
+	}
+	return l.db.Sync()
+}
+
 func (l *DB) SavedHashes() ([]string, error) {
 	var hashes []string
 	err := l.db.View(func(txn *badger.Txn) error {
@@ -322,7 +363,7 @@ func (l *DB) SavedHashes() ([]string, error) {
 		opts.PrefetchValues = false
 		it := txn.NewIterator(opts)
 		defer it.Close()
-		for _, root := range []string{infoRootKey, peersRootKey} {
+		for _, root := range []string{infoRootKey, peersRootKey, unlistedRootKey} {
 			prefix := []byte(root + "/")
 			for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 				h := string(it.Item().Key()[len(prefix):])

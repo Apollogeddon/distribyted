@@ -30,6 +30,12 @@ type LoaderAdder interface {
 	LoadPeers(hash string) []string
 	ForgetPeers(hash string) error
 
+	// SaveUnlisted keeps the paths of a torrent's files that its folders leave out.
+	// LoadUnlisted returns them, and ForgetUnlisted drops them.
+	SaveUnlisted(hash string, paths []string) error
+	LoadUnlisted(hash string) ([]string, error)
+	ForgetUnlisted(hash string) error
+
 	// SavedHashes lists the torrents something is saved for, so that what's kept for a
 	// torrent no longer loaded from anywhere can be forgotten.
 	SavedHashes() ([]string, error)
