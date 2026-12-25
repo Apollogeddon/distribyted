@@ -120,6 +120,7 @@ Add `distribyted` as a **qBitTorrent** download client:
 - `GET /torrents/info` (Compatible listing) and `GET /sync/maindata`
 - `POST /torrents/add` (Adds magnets and `.torrent` files to routes)
 - `POST /torrents/delete` (Surgical removal)
+- `GET /torrents/files` and `POST /torrents/filePrio` (A torrent's files, and which of them its folder lists)
 - `GET /torrents/categories`, `POST /torrents/createCategory` and `POST /torrents/removeCategories` (Routes and categories)
 - `/app/*` and `/transfer/*` (Version, preferences and transfer info)
 

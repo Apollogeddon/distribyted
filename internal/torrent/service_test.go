@@ -39,6 +39,7 @@ type MockLoaderAdder struct {
 	AddedMagnets map[string]string
 	Infos        map[string][]byte
 	Peers        map[string][]string
+	Unlisted     map[string][]string
 }
 
 func (m *MockLoaderAdder) SavePeers(hash string, addrs []string) error {
@@ -61,6 +62,29 @@ func (m *MockLoaderAdder) ForgetPeers(hash string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.Peers, hash)
+	return nil
+}
+
+func (m *MockLoaderAdder) SaveUnlisted(hash string, paths []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Unlisted == nil {
+		m.Unlisted = make(map[string][]string)
+	}
+	m.Unlisted[hash] = paths
+	return nil
+}
+
+func (m *MockLoaderAdder) LoadUnlisted(hash string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.Unlisted[hash], nil
+}
+
+func (m *MockLoaderAdder) ForgetUnlisted(hash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.Unlisted, hash)
 	return nil
 }
 

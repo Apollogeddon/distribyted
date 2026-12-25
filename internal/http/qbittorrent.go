@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -316,6 +317,83 @@ func qBitTorrentsInfoHandler(ss *torrent.Stats, fusePath string) gin.HandlerFunc
 
 		c.JSON(http.StatusOK, resp)
 	}
+}
+
+// qBitFile is a torrent's file in qBittorrent API format.
+type qBitFile struct {
+	Index        int     `json:"index"`
+	Name         string  `json:"name"`
+	Size         int64   `json:"size"`
+	Progress     float64 `json:"progress"`
+	Priority     int     `json:"priority"`
+	Availability float64 `json:"availability"`
+}
+
+// fileChooser is what the handlers for a torrent's files need. *torrent.Service satisfies it.
+type fileChooser interface {
+	Files(hash string) ([]torrent.TorrentFile, error)
+	ListFiles(hash string, numbers []int, listed bool) error
+}
+
+func qBitTorrentsFilesHandler(s fileChooser) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		files, err := s.Files(strings.ToLower(c.Request.FormValue("hash")))
+		if err != nil {
+			qBitFilesError(c, err)
+			return
+		}
+		resp := make([]qBitFile, 0, len(files))
+		for i, f := range files {
+			// always complete, as in torrents/info: a file can be read as soon as it's known
+			qf := qBitFile{Index: i, Name: f.Path, Size: f.Size, Progress: 1, Availability: 1}
+			if f.Listed {
+				qf.Priority = 1
+			}
+			resp = append(resp, qf)
+		}
+		c.JSON(http.StatusOK, resp)
+	}
+}
+
+// qBitTorrentsFilePrioHandler leaves the files given priority 0, which qBittorrent wouldn't
+// download, out of the torrent's folder. Nothing here is downloaded before it's read, so every
+// other priority is the same.
+func qBitTorrentsFilePrioHandler(s fileChooser) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		prio, err := strconv.Atoi(c.PostForm("priority"))
+		if err != nil || prio < 0 {
+			c.String(http.StatusBadRequest, "Priority is not valid")
+			return
+		}
+		var numbers []int
+		for id := range strings.SplitSeq(c.PostForm("id"), "|") {
+			n, err := strconv.Atoi(id)
+			if err != nil {
+				c.String(http.StatusBadRequest, "File IDs must be integers")
+				return
+			}
+			numbers = append(numbers, n)
+		}
+		if err := s.ListFiles(strings.ToLower(c.PostForm("hash")), numbers, prio > 0); err != nil {
+			qBitFilesError(c, err)
+			return
+		}
+		c.String(http.StatusOK, "")
+	}
+}
+
+// qBitFilesError answers with the status that qBittorrent has for err.
+func qBitFilesError(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, torrent.ErrTorrentNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, torrent.ErrNoMetadata), errors.Is(err, torrent.ErrNoSuchFile):
+		status = http.StatusConflict
+	default:
+		log.Error().Err(err).Msg("error with a torrent's files via qBit API")
+	}
+	c.String(status, err.Error())
 }
 
 const (

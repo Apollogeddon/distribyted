@@ -83,6 +83,8 @@ Under `/api/v2`, for Radarr, Sonarr and Prowlarr:
 | `/app/version`, `/app/webapiVersion`, `/app/preferences` | The version and preferences a client checks, with the mount as the save path. `POST /app/setPreferences` is accepted and changes nothing. |
 | `/transfer/info`, `/transfer/speedLimitsMode` | Transfer speeds and totals, and the speed limits mode. `POST /transfer/toggleSpeedLimitsMode` is accepted and changes nothing. |
 | `/torrents/info` | The torrents, filtered by `category`. |
+| `/torrents/files` | The files of the torrent `hash`. A `priority` of `0` marks one that its folder leaves out. |
+| `POST /torrents/filePrio` | Has the folder of the torrent `hash` leave out the files numbered in `id` (`0\|2\|5`) when `priority` is `0`, or list them again. A client can choose a few episodes of a season pack this way, so nothing reads the others. A file left out still opens by its path, so links to it go on working. |
 | `/torrents/categories`, `POST /torrents/createCategory`, `POST /torrents/removeCategories` | Categories: one for each route, plus those a client creates. |
 | `POST /torrents/add` | Adds the magnets in `urls`, and `.torrent` files uploaded in the form, to the route named by `category` (`torrents` when it's empty). |
 | `POST /torrents/delete` | Removes the torrents in `hashes`. |

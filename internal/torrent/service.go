@@ -107,6 +107,9 @@ type Service struct {
 
 	mu  sync.Mutex
 	fss map[string]fs.Filesystem
+	// choosing is held while the files a torrent lists change, and while it's added with them.
+	// Taken before mu.
+	choosing sync.Mutex
 
 	routeAddedListeners     []func(string, fs.Filesystem)
 	torrentRemovedListeners []func(string)
@@ -459,6 +462,9 @@ func (s *Service) forgetUnloaded(loaded map[string]bool) {
 		if err := s.db.ForgetPeers(h); err != nil {
 			s.log.Warn().Err(err).Str(dlog.KeyHash, h).Msg("forgetting the torrent's good peers")
 		}
+		if err := s.db.ForgetUnlisted(h); err != nil {
+			s.log.Warn().Err(err).Str(dlog.KeyHash, h).Msg("forgetting which of the torrent's files aren't listed")
+		}
 	}
 }
 
@@ -600,24 +606,10 @@ func (s *Service) addTorrent(r string, add func() (fs.Torrent, error)) error {
 
 	// Add to filesystems
 	s.addRoute(r)
-	folder := path.Join("/", r)
-	s.mu.Lock()
-
-	fsEntry, exists := s.fss[folder]
-	if !exists {
-		s.mu.Unlock()
-		return fmt.Errorf("error adding torrent to filesystem: route %s not found in map", folder)
+	listeners, err := s.addToFiles(r, hash, t)
+	if err != nil {
+		return err
 	}
-
-	tfs, ok := fsEntry.(*fs.TorrentFS)
-	if !ok {
-		s.mu.Unlock()
-		return fmt.Errorf("error adding torrent to filesystem: route %s has unexpected type %T", folder, fsEntry)
-	}
-
-	tfs.AddTorrent(t)
-	listeners := append([]func(string){}, s.torrentAddedListeners...)
-	s.mu.Unlock()
 
 	name := "unknown"
 	if t.Info() != nil {
@@ -629,6 +621,32 @@ func (s *Service) addTorrent(r string, add func() (fs.Torrent, error)) error {
 		l(hash)
 	}
 	return nil
+}
+
+// addToFiles puts t in route r's files, and returns the listeners to tell.
+func (s *Service) addToFiles(r, hash string, t fs.Torrent) ([]func(string), error) {
+	s.choosing.Lock()
+	defer s.choosing.Unlock()
+	unlisted, err := s.db.LoadUnlisted(hash)
+	if err != nil {
+		s.log.Warn().Err(err).Str(dlog.KeyHash, hash).Msg("reading which of the torrent's files aren't listed")
+	}
+
+	folder := path.Join("/", r)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fsEntry, exists := s.fss[folder]
+	if !exists {
+		return nil, fmt.Errorf("error adding torrent to filesystem: route %s not found in map", folder)
+	}
+	tfs, ok := fsEntry.(*fs.TorrentFS)
+	if !ok {
+		return nil, fmt.Errorf("error adding torrent to filesystem: route %s has unexpected type %T", folder, fsEntry)
+	}
+	// before its files are there, or the folder would show all of them for a moment
+	tfs.Unlist(hash, unlisted)
+	tfs.AddTorrent(t)
+	return append([]func(string){}, s.torrentAddedListeners...), nil
 }
 
 // keepTorrent is fs.KeepTorrent, which tests replace to drop a torrent as it's added.
@@ -701,6 +719,9 @@ func (s *Service) RemoveFromHash(r, h string) error {
 	}
 	if err := s.db.ForgetPeers(h); err != nil {
 		s.log.Warn().Err(err).Str(dlog.KeyHash, h).Msg("forgetting the torrent's good peers")
+	}
+	if err := s.db.ForgetUnlisted(h); err != nil {
+		s.log.Warn().Err(err).Str(dlog.KeyHash, h).Msg("forgetting which of the torrent's files aren't listed")
 	}
 	s.mu.Lock()
 	delete(s.peersOffered, h)
