@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/Apollogeddon/distribyted/compare/v1.7.0...v1.8.0) (2026-12-26)
+
+
+### Features
+
+* **dashboard:** Say at a glance what works and what needs a look ([#209](https://github.com/Apollogeddon/distribyted/issues/209)) ([fd9a487](https://github.com/Apollogeddon/distribyted/commit/fd9a487d045498bba8d382b852d5a35e587dfffd))
+
 ## [1.7.0](https://github.com/Apollogeddon/distribyted/compare/v1.6.0...v1.7.0) (2026-12-26)
 
 
