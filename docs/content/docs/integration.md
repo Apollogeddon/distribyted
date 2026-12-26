@@ -87,7 +87,7 @@ Under `/api/v2`, for Radarr, Sonarr and Prowlarr:
 | `POST /torrents/filePrio` | Has the folder of the torrent `hash` leave out the files numbered in `id` (`0\|2\|5`) when `priority` is `0`, or list them again. A client can choose a few episodes of a season pack this way, so nothing reads the others. A file left out still opens by its path, so links to it go on working. |
 | `/torrents/categories`, `POST /torrents/createCategory`, `POST /torrents/removeCategories` | Categories: one for each route, plus those a client creates. |
 | `POST /torrents/add` | Adds the magnets in `urls`, and `.torrent` files uploaded in the form, to the route named by `category` (`torrents` when it's empty). |
-| `POST /torrents/delete` | Removes the torrents in `hashes`. |
+| `POST /torrents/delete` | Removes the torrents in `hashes`, skipping any that aren't here. |
 | `/sync/maindata` | The torrents and categories in one response, for clients that poll it. |
 | `POST /torrents/setCategory`, `/torrents/addTags`, `/torrents/pause`, `/torrents/resume` | Accepted and change nothing. |
 

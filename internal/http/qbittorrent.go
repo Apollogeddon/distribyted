@@ -1,6 +1,7 @@
 package http
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"mime/multipart"
@@ -496,23 +497,24 @@ func qBitTorrentsDeleteHandler(s torrentService) gin.HandlerFunc {
 		// qBit sends hashes separated by |
 		hashList := strings.Split(hashes, "|")
 
-		var succeeded int
-		var lastErr error
+		var firstErr error
 		for _, h := range hashList {
 			h = strings.ToLower(strings.TrimSpace(h))
 			if h == "" {
 				continue
 			}
-			if err := s.RemoveFromHashOnly(h); err != nil {
-				log.Error().Err(err).Str("hash", h).Msg("error deleting torrent via qBit API")
-				lastErr = err
-			} else {
-				succeeded++
+			err := s.RemoveFromHashOnly(h)
+			// qBittorrent skips the hashes it doesn't have. Its "all" isn't supported here, so
+			// that isn't answered as if everything had gone.
+			if err == nil || errors.Is(err, torrent.ErrTorrentNotFound) && h != "all" {
+				continue
 			}
+			log.Error().Err(err).Str("hash", h).Msg("error deleting torrent via qBit API")
+			firstErr = cmp.Or(firstErr, err)
 		}
 
-		if succeeded == 0 && lastErr != nil {
-			c.String(http.StatusInternalServerError, lastErr.Error())
+		if firstErr != nil {
+			c.String(http.StatusInternalServerError, firstErr.Error())
 			return
 		}
 		c.String(http.StatusOK, "Ok.")

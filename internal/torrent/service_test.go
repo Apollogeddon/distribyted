@@ -489,7 +489,7 @@ func TestService_RemoveFromHashOnly(t *testing.T) {
 
 	// Should fail if not added yet
 	err := svc.RemoveFromHashOnly(hash.HexString())
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrTorrentNotFound)
 
 	_ = svc.AddMagnet("route1", "magnet:?xt=urn:btih:e3b0c44298fc1c149afbf4c8996fb92427ae41e4")
 

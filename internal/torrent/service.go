@@ -755,7 +755,7 @@ func (s *Service) RemoveFromHash(r, h string) error {
 func (s *Service) RemoveFromHashOnly(h string) error {
 	r := s.s.GetRouteFromHash(h)
 	if r == "" {
-		return fmt.Errorf("torrent with hash %v not found", h)
+		return fmt.Errorf("%w: %s", ErrTorrentNotFound, h)
 	}
 
 	return s.RemoveFromHash(r, h)
