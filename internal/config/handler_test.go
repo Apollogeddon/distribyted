@@ -127,3 +127,27 @@ func TestHandlerGet_GeneratedConfigListensOnLoopback(t *testing.T) {
 	require.Equal(t, "127.0.0.1", conf.WebDAV.IP)
 	require.Equal(t, "127.0.0.1", DefaultIP)
 }
+
+// A log section that names only some settings keeps the defaults of the rest, while an explicit 0
+// stays 0.
+func TestHandlerGet_LogDefaults(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		yaml string
+		want Log
+	}{
+		"only a path":  {"log:\n  path: /logs\n", Log{Path: "/logs", MaxBackups: 2, MaxSize: 50}},
+		"left empty":   {"log:\n  path: /logs\n  max_backups:\n", Log{Path: "/logs", MaxBackups: 2, MaxSize: 50}},
+		"explicit 0":   {"log:\n  path: /logs\n  max_backups: 0\n  max_size: 0\n", Log{Path: "/logs"}},
+		"own settings": {"log:\n  max_backups: 5\n  max_age: 30\n  debug: true\n", Log{MaxBackups: 5, MaxSize: 50, MaxAge: 30, Debug: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, os.WriteFile(p, []byte(c.yaml), 0o600))
+			conf, err := NewHandler(p).Get()
+			require.NoError(t, err)
+			require.Equal(t, &c.want, conf.Log)
+		})
+	}
+}
