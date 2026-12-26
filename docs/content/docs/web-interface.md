@@ -31,7 +31,7 @@ On a new server, with no torrents yet, it offers to add the first one. Without a
 add it to, it says how to make one in the configuration file, as the Library does.
 
 **Now playing** lists the files being read, as a player streams them. Each has a rail like
-a player's: what has played, in the text colour; what's cached ahead of it, in cyan; and,
+a player's: what has played, in the text colour; what's cached ahead of it, in blue; and,
 under it, which parts of the whole file are cached. For a video or audio file (MKV, WebM,
 MP4, MOV, M4A, FLAC or MP3), distribyted reads how long it plays from its header, once, and
 shows the position and what's buffered as times; for anything else, such as a book, a PDF
@@ -39,9 +39,9 @@ or a ROM, they're in bytes. The position is estimated from how far into the file
 reads, so it's approximate for a file whose bitrate varies. A stream whose read has waited
 more than two seconds, or whose torrent has no peers left with little cached ahead, says why.
 
-Colours keep one meaning across the interface: indigo for what you can press or follow,
-cyan for cached data, and green, amber and red for health. Paused and connecting are grey,
-as they need nothing from you.
+Colours keep one meaning across the interface: plum for what you can press or follow
+(pink in dark mode), blue for cached data, and green, amber and red for health. Paused and
+connecting are grey, as they need nothing from you.
 
 {{< screenshot name="dashboard" alt="The dashboard" >}}
 
