@@ -57,7 +57,7 @@ func TestCachePage(t *testing.T) {
 	require.NoError(t, err)
 	body := get(r, "/cache").Body.String()
 	require.Contains(t, body, "Dune")
-	require.Contains(t, body, "2.0 MiB · 50% of the cache")
+	require.Contains(t, body, "<strong>2.0 MiB</strong> <span>50%</span>")
 	require.Contains(t, body, "2 pieces")
 	require.Contains(t, body, `href="/routes/radarr/torrents/`+duneHash+`"`)
 	require.Contains(t, body, "1000 B in 1 piece of torrents no longer loaded")
@@ -90,7 +90,7 @@ func TestCachePage_LibraryTitles(t *testing.T) {
 	require.NoError(t, err)
 	body := get(r, "/cache/list").Body.String()
 	require.Contains(t, body, `>Dune (2021)</a>`)
-	require.Contains(t, body, `release">Dune.2021.1080p</p>`)
+	require.Contains(t, body, `<p class="release wide-only">Dune.2021.1080p</p>`)
 	require.Contains(t, body, "“Dune (2021)” has in the cache?")
 
 	w := httptest.NewRecorder()

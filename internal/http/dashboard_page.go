@@ -3,6 +3,7 @@ package http
 import (
 	"fmt"
 	"net/http"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -30,9 +31,11 @@ type dashboardStats struct {
 	// stream in trouble.
 	Verdict, Problem string
 	Down, Up         string
-	// DownSpark and UpSpark are the last minute of speeds as sparkline points.
-	DownSpark, UpSpark string
-	Streams, Waiting   int
+	Streams, Waiting int
+	// Needs is what someone has to look at; StuckTotal counts every torrent with no peers, of
+	// which it holds the first few.
+	Needs      []needView
+	StuckTotal int
 	// Torrents counts every torrent; ShortOfPeers those settled with fewer than two seeders.
 	Torrents, ShortOfPeers int
 	// Links counts the links to files; LinksWaiting and LinksMissing those that need a look.
@@ -45,6 +48,14 @@ type dashboardStats struct {
 	Playing                           []playingView
 	// Routes are the ones a torrent can be added to.
 	Routes []string
+}
+
+// needView is something wrong, in a word or two, and the one thing to do about it: look for a
+// torrent's peers, or go to where the rest is.
+type needView struct {
+	ID, Title, Label string
+	TorrentHref      string
+	Href, Action     string
 }
 
 // Empty reports whether there's nothing here yet. Links without torrents are waiting for them
@@ -155,30 +166,42 @@ func newDashboardStats(fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistor
 	}
 	st := dashboardStats{Down: rate(s.down, 1), Up: rate(s.up, 1), Playing: newPlayingViews(ss, svc, s.at)}
 	if h != nil {
-		samples := h.add(s)
-		st.Chart = newChartView(samples)
-		st.DownSpark, st.UpSpark = sparkline(samples, func(x speedSample) int64 { return x.down }), sparkline(samples, func(x speedSample) int64 { return x.up })
+		st.Chart = newChartView(h.add(s))
 	}
 
 	st.Streams = len(st.Playing)
+	troubled := map[string]bool{}
 	for _, p := range st.Playing {
 		if p.Status.Level == "warn" {
 			st.Waiting++
+			troubled[p.TorrentHref] = true
 			if st.Problem == "" {
-				st.Problem = p.Title + map[string]string{"Waiting for data": " is waiting for data.", "No peers": " has no peers left."}[p.Status.Label]
+				st.Problem = p.Title + map[string]string{"Waiting for data": " is waiting for data.", noPeersLabel: " has no peers left."}[p.Status.Label]
 			}
 		}
 	}
 	st.Verdict = verdict(st.Streams)
 
 	if ss != nil {
+		var alone []torrentView
 		for _, ts := range ss.Brief() {
 			st.Torrents++
 			settled := time.Duration(ts.AgeSeconds*float64(time.Second)) >= seederGrace
-			if settled && ts.Seeders < 2 {
-				st.ShortOfPeers++
+			if !settled || ts.Seeders > 1 {
+				continue
+			}
+			st.ShortOfPeers++
+			if ts.Peers > 0 {
+				continue
+			}
+			// the brief figures don't say how much of it is here
+			if full, err := ss.Stats(ts.Hash); err == nil {
+				if tv := newTorrentView(ss.GetRouteFromHash(ts.Hash), full); tv.Stuck && !troubled[tv.Href] {
+					alone = append(alone, tv)
+				}
 			}
 		}
+		st.addStuck(alone, torrentTitles(svc))
 	}
 	if svc != nil {
 		lp := newLinksPageFor(svc, ss, cfs, waiting, "", "")
@@ -188,6 +211,12 @@ func newDashboardStats(fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistor
 			}
 		}
 		st.LinksWaiting, st.LinksMissing = lp.Waiting, lp.Missing
+		if lp.Missing > 0 {
+			st.Needs = append(st.Needs, needView{ID: "need-links", Title: countOf(lp.Missing, "link"), Label: "Missing", Href: "/links?show=attention", Action: "Show"})
+		}
+	}
+	if n := abandonedSince(s.at.Add(-abandonedWindow)); n > 0 {
+		st.Needs = append(st.Needs, needView{ID: "need-reads", Title: countOf(n, "read"), Label: "Gave up in the last hour", Href: "/logs?level=error", Action: "See the errors"})
 	}
 
 	if fc != nil {
@@ -202,6 +231,16 @@ func newDashboardStats(fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistor
 	return st
 }
 
+// addStuck lists the newest few torrents with no peers, by the names in titles.
+func (s *dashboardStats) addStuck(ts []torrentView, titles map[string]libraryName) {
+	sortTorrents(ts, "newest")
+	s.StuckTotal = len(ts)
+	for _, t := range ts[:min(maxStuck, len(ts))] {
+		t.Library = titles[torrentKey(path.Join("/", t.Route, t.Name))]
+		s.Needs = append(s.Needs, needView{ID: "need-" + t.Hash, Title: t.Title(), Label: noPeersLabel, TorrentHref: t.Href})
+	}
+}
+
 var numberWords = []string{"No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"}
 
 // verdict is the sentence the dashboard opens with.
@@ -213,23 +252,6 @@ func verdict(streams int) string {
 		return numberWords[streams] + " stream" + plural(streams) + " playing."
 	}
 	return fmt.Sprintf("%d streams playing.", streams)
-}
-
-// sparkline is the samples' values as polyline points on a 100 by 22 box, scaled to their
-// own peak.
-func sparkline(samples []speedSample, value func(speedSample) int64) string {
-	if len(samples) < 2 {
-		return ""
-	}
-	var peak int64 = 1
-	for _, x := range samples {
-		peak = max(peak, value(x))
-	}
-	pts := make([]string, len(samples))
-	for i, x := range samples {
-		pts[i] = fmt.Sprintf("%.1f,%.1f", float64(i)*100/float64(len(samples)-1), 20-float64(value(x))*18/float64(peak))
-	}
-	return strings.Join(pts, " ")
 }
 
 // LinksNote says which links need a look, or that none do.

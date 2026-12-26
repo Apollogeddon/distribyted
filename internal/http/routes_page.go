@@ -56,6 +56,8 @@ type routeView struct {
 	Torrents []torrentView
 	// Total is how many torrents the route has, matching Query or not.
 	Total int
+	// Above is how many of them are in the page's Stuck instead.
+	Above int
 }
 
 type sortOption struct {
@@ -67,7 +69,7 @@ type sortOption struct {
 var routesSorts = []sortOption{
 	{Value: "name", Label: "Name"},
 	{Value: "active", Label: "Most active"},
-	{Value: "attention", Label: "Needs attention first"},
+	{Value: "attention", Label: "Needs you first"},
 	{Value: "newest", Label: "Newest"},
 }
 
@@ -84,6 +86,7 @@ type torrentView struct {
 	Down, Up          string
 	Peers, Seeders    int
 	PieceSize         string
+	Percent           int // of its pieces that are here
 	// for sorting: bytes a second moved, and seconds since added
 	activity float64
 	age      float64
@@ -96,28 +99,24 @@ type torrentView struct {
 // Title is what the library calls the torrent, or its own name.
 func (t torrentView) Title() string { return cmp.Or(t.Library.Title, t.Name) }
 
-// About is the line under the title: the release, and how much of it is linked.
-func (t torrentView) About() string {
-	var parts []string
-	if t.Library.Title != "" {
-		parts = append(parts, t.Name)
+// Release is the torrent's own name, when the library has another for it.
+func (t torrentView) Release() string {
+	if t.Library.Title == "" {
+		return ""
 	}
-	if t.Library.Files > 1 {
-		parts = append(parts, countOf(t.Library.Files, "file")+" linked")
-	}
-	return strings.Join(parts, " · ")
+	return t.Name
 }
 
 func (t torrentView) DeleteQuestion() string {
 	return "Delete “" + t.Title() + "” from " + t.Route + "? Its files disappear from every mount, and links to them stop working."
 }
 
-// StuckReason says what having no peers means for the torrent.
-func (t torrentView) StuckReason() string {
-	if len(t.Pieces) == 0 {
-		return "Nobody has sent its file list yet, so none of it can play."
+// Status is the torrent's health, but for one that has looked long enough for its file list.
+func (t torrentView) Status() health {
+	if t.Stuck && t.Health.Level != "warn" {
+		return health{Level: "warn", Label: noPeersLabel, Reason: "Nobody has sent its file list yet, so none of it can play."}
 	}
-	return "Nobody connected is sharing it, so only what's cached will play."
+	return t.Health
 }
 
 // attention orders torrents for the attention sort: those nobody shares, then by health.
@@ -134,8 +133,7 @@ type pieceSegment struct {
 	Label string
 }
 
-// health is a torrent's state as one word and, when it isn't fine, the reason, which the
-// page shows next to it rather than only in a tooltip.
+// health is a torrent's or a stream's state in a word or two and, when it isn't fine, the reason.
 type health struct {
 	Level  string // ok, wait or warn
 	Label  string
@@ -229,6 +227,9 @@ func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, titles map[string]li
 	sortTorrents(page.Stuck, "newest")
 	page.StuckTotal = len(page.Stuck)
 	page.Stuck = page.Stuck[:min(maxStuck, page.StuckTotal)]
+	if !page.Filtered() {
+		page.liftStuck()
+	}
 	return page
 }
 
@@ -243,6 +244,20 @@ func (p routesPage) Summary() string {
 		out += fmt.Sprintf(", %d need you", p.StuckTotal)
 	}
 	return out + "."
+}
+
+// liftStuck takes the torrents in Stuck out of their routes, so each is listed once.
+func (p *routesPage) liftStuck() {
+	up := map[string]bool{}
+	for _, t := range p.Stuck {
+		up[t.ID] = true
+	}
+	for i := range p.Routes {
+		r := &p.Routes[i]
+		n := len(r.Torrents)
+		r.Torrents = slices.DeleteFunc(r.Torrents, func(t torrentView) bool { return up[t.ID] })
+		r.Above = n - len(r.Torrents)
+	}
 }
 
 // Filtered reports whether a search is narrowing the list.
@@ -318,9 +333,16 @@ func newTorrentView(route string, ts *torrent.TorrentStats) torrentView {
 		})
 		start += c.NumPieces
 	}
+	tv.Percent = complete * 100 / ts.TotalPieces
 	tv.Progress = fmt.Sprintf("%d%% · %s of %s pieces", complete*100/ts.TotalPieces,
 		humanize.Comma(int64(complete)), humanize.Comma(int64(ts.TotalPieces)))
 
+	if complete == ts.TotalPieces {
+		// it plays whoever is sharing it
+		tv.Stuck = false
+		tv.Health = health{Level: "ok", Label: "All cached"}
+		return tv
+	}
 	tv.Health = torrentHealth(ts)
 	return tv
 }
@@ -333,16 +355,20 @@ func torrentHealth(ts *torrent.TorrentStats) health {
 		note = fmt.Sprintf("Pieces are %s, so the first read of each part of a file waits longer. 1 MiB or less starts faster.", humanize.IBytes(uint64(ts.PieceSize)))
 	}
 	settled := time.Duration(ts.AgeSeconds*float64(time.Second)) >= seederGrace
-	var problem string
+	var label, problem string
 	switch {
 	case settled && ts.Peers == 0:
-		problem = "No peers are connected, so nothing more can be downloaded."
+		label, problem = noPeersLabel, "Only what's cached will play."
 	case settled && ts.Seeders < 2:
-		problem = fmt.Sprintf("Only %d seeder%s connected, so reads may be slow.", ts.Seeders, plural(ts.Seeders))
+		label = "1 seeder"
+		if ts.Seeders == 0 {
+			label = "No seeders"
+		}
+		problem = "Reads may be slow."
 	}
 	switch {
 	case problem != "":
-		return health{Level: "warn", Label: "Needs attention", Reason: strings.TrimSpace(problem + " " + note)}
+		return health{Level: "warn", Label: label, Reason: strings.TrimSpace(problem + " " + note)}
 	case !settled && ts.Seeders < 2:
 		return health{Level: "wait", Label: "Connecting", Reason: "Finding peers for this torrent."}
 	}

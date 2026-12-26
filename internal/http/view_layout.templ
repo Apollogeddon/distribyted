@@ -279,3 +279,14 @@ templ healthBanner(items []bannerItem) {
 		}
 	</div>
 }
+
+// more is what most people don't need, closed until it's asked for. It stays open through a
+// refresh, by its id.
+templ more(id, label string) {
+	<details class="more" id={ id }>
+		<summary>{ label }</summary>
+		<div class="more-body">
+			{ children... }
+		</div>
+	</details>
+}

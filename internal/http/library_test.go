@@ -74,25 +74,60 @@ func TestLibraryNamesAndProblems(t *testing.T) {
 	require.Equal(t, 1, p.Shown)
 	got := p.Routes[0].Torrents[0]
 	require.Equal(t, "The Library's Name", got.Title())
-	require.Equal(t, first.Name+" · 3 files linked", got.About())
+	require.Equal(t, first.Name, got.Release())
+	require.Empty(t, first.Release(), "its name is already the release's own")
 	require.Contains(t, got.DeleteQuestion(), "“The Library's Name”")
 
 	p.Stuck, p.StuckTotal = []torrentView{got}, 5
-	require.NotContains(t, renderToString(t, routesView(p)), "Needs you", "a search shows its results first")
+	require.NotContains(t, renderToString(t, routesView(p)), `id="stuck-title"`, "a search shows its results first")
 
 	all := newRoutesPageFor(routesConf("radarr"), stats, titles, "", "")
 	all.Stuck, all.StuckTotal = []torrentView{got}, 5
 	body := renderToString(t, routesView(all))
-	require.Contains(t, body, "Needs you")
+	require.Contains(t, body, `id="stuck-title"`)
 	require.Contains(t, body, `hx-post="`+got.Href+`/peers"`)
 	require.Contains(t, body, "Show all 5")
 	require.Contains(t, body, "5 need you.")
-	require.Contains(t, body, "Nobody has sent its file list yet", "there's nothing of it to play")
-	require.NotContains(t, renderToString(t, routesView(plain)), "Needs you")
+	require.Contains(t, body, "No file list", "there's nothing of it to play")
+	require.NotContains(t, renderToString(t, routesView(plain)), `id="stuck-title"`)
 
 	// sorted by what needs attention, all of them are already in view
 	all.Sort = "attention"
 	require.NotContains(t, renderToString(t, routesView(all)), "Show all 5")
+}
+
+// A torrent that needs someone is listed at the top or in its route, not both.
+func TestLiftStuck(t *testing.T) {
+	a, b, c := torrentView{ID: "a", Stuck: true}, torrentView{ID: "b"}, torrentView{ID: "c", Stuck: true}
+	p := routesPage{Stuck: []torrentView{a}, StuckTotal: 2, Routes: []routeView{
+		{Name: "films", Torrents: []torrentView{a, b, c}, Total: 3},
+		{Name: "shows", Torrents: []torrentView{{ID: "d"}}, Total: 1},
+	}}
+	p.liftStuck()
+	require.Equal(t, []torrentView{b, c}, p.Routes[0].Torrents, "one there's no room for at the top stays in its route")
+	require.Equal(t, 1, p.Routes[0].Above)
+	require.Zero(t, p.Routes[1].Above)
+	require.Contains(t, renderToString(t, routesTable(p)), "3 torrents, 1 above")
+
+	// a route with all of its torrents at the top isn't empty
+	p = routesPage{Stuck: []torrentView{a}, StuckTotal: 1, Routes: []routeView{{Name: "films", Torrents: []torrentView{a}, Total: 1}}}
+	p.liftStuck()
+	require.NotContains(t, renderToString(t, routesTable(p)), "No torrents yet")
+}
+
+// Until a torrent has been looking for its file list for a while, it isn't stuck; then its state
+// says so, and one that's all here never is.
+func TestTorrentStatus(t *testing.T) {
+	waiting := newTorrentView("films", &torrent.TorrentStats{AgeSeconds: 60})
+	require.Equal(t, "Fetching metadata", waiting.Status().Label)
+	given := newTorrentView("films", &torrent.TorrentStats{AgeSeconds: 600})
+	require.Equal(t, "No peers", given.Status().Label)
+	require.Contains(t, given.Status().Reason, "file list")
+
+	all := newTorrentView("films", &torrent.TorrentStats{AgeSeconds: 600, TotalPieces: 4, PieceChunks: []*torrent.PieceChunk{{Status: torrent.Complete, NumPieces: 4}}})
+	require.False(t, all.Stuck)
+	require.Equal(t, "ok", all.Status().Level)
+	require.Equal(t, 100, all.Percent)
 }
 
 // A torrent nobody shares comes before one short of seeders, even while it has no file list,

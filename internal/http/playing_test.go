@@ -22,7 +22,7 @@ func TestPlayingStatus(t *testing.T) {
 	st := playingStatus(waiting, now)
 	require.Equal(t, "Waiting for data", st.Label)
 	require.Equal(t, "warn", st.Level)
-	require.Contains(t, st.Reason, "12s")
+	require.Contains(t, st.Reason, "12 s")
 	require.Contains(t, st.Reason, "no peers left")
 
 	nopeers := playing
@@ -130,6 +130,33 @@ func TestDashboard_StatusLine(t *testing.T) {
 	require.Equal(t, "All in place", dashboardStats{Links: 3}.LinksNote())
 	require.Equal(t, "1 waiting, 2 missing", dashboardStats{LinksWaiting: 1, LinksMissing: 2}.LinksNote())
 	require.Equal(t, "2 missing", dashboardStats{LinksMissing: 2}.LinksNote())
+}
+
+// What needs someone is named, with its one action. Torrents with no peers show the newest few.
+func TestDashboard_Needs(t *testing.T) {
+	stubBanner(t, nil, 2)
+	broken := &mockTorrentService{listLinksFunc: func() (map[string]string, error) {
+		return map[string]string{"/films/Dune (2021)/Dune.mkv": "/films/Dune/dune.mkv"}, nil
+	}}
+	cfs, err := dfs.NewContainerFs(map[string]dfs.Filesystem{"/films": dfs.NewMemory()})
+	require.NoError(t, err)
+	st := newDashboardStats(nil, dtorrent.NewStats(), nil, broken, cfs, nil)
+	body := renderToString(t, needsYou(st))
+	require.Contains(t, body, "1 link")
+	require.Contains(t, body, `href="/links?show=attention"`)
+	require.Contains(t, body, "2 reads")
+	require.Contains(t, body, `href="/logs?level=error"`)
+
+	alone := torrentView{Name: "Dune", Route: "films", Hash: duneHash, Href: "/routes/films/torrents/" + duneHash}
+	st = dashboardStats{Torrents: 4}
+	st.addStuck([]torrentView{alone, alone, alone, alone}, torrentTitles(broken))
+	require.Len(t, st.Needs, maxStuck)
+	body = renderToString(t, dashboardStatsView(st))
+	require.Contains(t, body, "Dune (2021)")
+	require.Contains(t, body, `hx-post="`+alone.Href+`/peers"`)
+	require.Contains(t, body, "All 4 torrents")
+
+	require.NotContains(t, renderToString(t, dashboardStatsView(dashboardStats{Torrents: 4})), "Needs you")
 }
 
 // A new server's dashboard helps add the first torrent rather than calling nothing well.

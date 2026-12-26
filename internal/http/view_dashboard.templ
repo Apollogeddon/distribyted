@@ -11,83 +11,104 @@ templ dashboardView(st dashboardStats) {
 
 // dashboardStatsView is the dashboard, which refreshes every couple of seconds.
 templ dashboardStatsView(st dashboardStats) {
-	<div id="stats" class="dashboard" hx-get="/dashboard/stats" hx-trigger="every 2s [document.visibilityState === 'visible'], routes-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
-		<div class="dash-top">
-			<h1>Dashboard</h1>
-			<p class="verdict" role="status">
-				{ st.Verdict }
-				if st.Problem != "" {
-					<strong>{ st.Problem }</strong>
-				}
-			</p>
-		</div>
-		<section class="status-line" aria-label="Now">
-			<div class="status-item">
-				<p class="status-label">Download</p>
-				<p class="status-value">{ st.Down }</p>
-				if st.DownSpark != "" {
-					<svg class="spark down" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"><polyline points={ st.DownSpark } vector-effect="non-scaling-stroke"></polyline></svg>
-				}
-			</div>
-			<div class="status-item">
-				<p class="status-label">Upload</p>
-				<p class="status-value">{ st.Up }</p>
-				if st.UpSpark != "" {
-					<svg class="spark up" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"><polyline points={ st.UpSpark } vector-effect="non-scaling-stroke"></polyline></svg>
-				}
-			</div>
-			<div class="status-item">
-				<p class="status-label">Streams</p>
-				<p class="status-value">{ fmt.Sprint(st.Streams) }</p>
-				if st.Waiting > 0 {
-					<p class="status-note warn">{ fmt.Sprint(st.Waiting) } waiting for data</p>
-				} else {
-					<p class="status-note">None waiting</p>
-				}
-			</div>
-			<a class="status-item" href="/routes?sort=attention">
-				<p class="status-label">Torrents</p>
-				<p class="status-value">{ fmt.Sprint(st.Torrents) }</p>
-				if st.ShortOfPeers > 0 {
-					<p class="status-note go">{ fmt.Sprint(st.ShortOfPeers) } short of seeders</p>
-				} else if st.Torrents == 0 {
-					<p class="status-note go">None yet</p>
-				} else {
-					<p class="status-note go">All well seeded</p>
-				}
-			</a>
-			<a class="status-item" href="/links?show=attention">
-				<p class="status-label">Links</p>
-				<p class="status-value">{ fmt.Sprint(st.Links) }</p>
-				<p class="status-note go">{ st.LinksNote() }</p>
-			</a>
-			<a class="status-item" href="/cache">
-				<p class="status-label">Cache</p>
-				if st.HasCache {
-					<p class="status-value">{ fmt.Sprint(st.CachePercent) }%</p>
-					<p class="status-note go">{ st.CacheUsed } of { st.CacheCapacity }</p>
-					<div class="status-gauge" role="meter" aria-label="Piece cache used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ fmt.Sprint(st.CachePercent) }><span style={ st.CacheWidth() }></span></div>
-				} else {
-					<p class="status-value">Off</p>
-				}
-			</a>
-		</section>
+	<div id="stats" class="sections" hx-get="/dashboard/stats" hx-trigger="every 2s [document.visibilityState === 'visible'], routes-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
+		<h1 class="sr-only">Dashboard</h1>
+		<p class="sr-only" role="status">{ st.Verdict } { st.Problem }</p>
 		if st.Empty() {
 			@firstTorrent(st.Routes)
 		} else {
-			@nowPlaying(st.Playing)
-		}
-		<section class="card" aria-labelledby="speed-title">
-			<div class="card-header">
-				<h2 id="speed-title">Speed, last minute</h2>
-				<ul class="legend">
-					<li><span class="swatch down"></span> Download</li>
-					<li><span class="swatch up"></span> Upload</li>
-				</ul>
+			<div class={ "columns", templ.KV("columns-side", len(st.Needs) > 0) }>
+				@nowPlaying(st)
+				if len(st.Needs) > 0 {
+					@needsYou(st)
+				}
 			</div>
-			@speedChart(st.Chart)
-		</section>
+			@figures(st)
+			<section aria-labelledby="speed-title">
+				<div class="section-head">
+					<h2 id="speed-title">Speed, last minute</h2>
+					<ul class="legend">
+						<li><span class="swatch down"></span> Download</li>
+						<li><span class="swatch up"></span> Upload</li>
+					</ul>
+				</div>
+				@speedChart(st.Chart)
+			</section>
+		}
 	</div>
+}
+
+// figures is everything in numbers, on one strip, each linking to where its detail is.
+templ figures(st dashboardStats) {
+	<section class="figures" aria-label="Figures">
+		<div class="figure">
+			<p class="figure-label">Download</p>
+			<p class="figure-value">{ st.Down }</p>
+		</div>
+		<div class="figure">
+			<p class="figure-label">Upload</p>
+			<p class="figure-value">{ st.Up }</p>
+		</div>
+		<a class="figure" href="/routes?sort=attention">
+			<p class="figure-label">Torrents</p>
+			<p class="figure-value">{ fmt.Sprint(st.Torrents) }</p>
+			if st.ShortOfPeers > 0 {
+				<p class="figure-note">{ fmt.Sprint(st.ShortOfPeers) } short of seeders</p>
+			} else if st.Torrents == 0 {
+				<p class="figure-note">None yet</p>
+			} else {
+				<p class="figure-note">All well seeded</p>
+			}
+		</a>
+		<a class="figure" href="/links?show=attention">
+			<p class="figure-label">Links</p>
+			<p class="figure-value">{ fmt.Sprint(st.Links) }</p>
+			<p class="figure-note">{ st.LinksNote() }</p>
+		</a>
+		<a class="figure" href="/cache">
+			<p class="figure-label">Cache</p>
+			if st.HasCache {
+				<p class="figure-value">{ fmt.Sprint(st.CachePercent) }%</p>
+				<p class="figure-note">{ st.CacheUsed } of { st.CacheCapacity }</p>
+				<div class="meter thin" role="meter" aria-label="Piece cache used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ fmt.Sprint(st.CachePercent) }><span style={ st.CacheWidth() }></span></div>
+			} else {
+				<p class="figure-value">Off</p>
+			}
+		</a>
+	</section>
+}
+
+// needsYou is what's wrong: its name, what's wrong with it, and the one thing to do.
+templ needsYou(st dashboardStats) {
+	<section aria-labelledby="needs-title">
+		<div class="section-head">
+			<h2 id="needs-title">Needs you</h2>
+			if st.StuckTotal > maxStuck {
+				<a href="/routes?sort=attention">All { fmt.Sprint(st.StuckTotal) } torrents</a>
+			}
+		</div>
+		<ul class="needs">
+			for _, n := range st.Needs {
+				<li class="need" id={ n.ID }>
+					<div class="need-what">
+						<p class="need-name">
+							if n.TorrentHref != "" {
+								<a href={ templ.SafeURL(n.TorrentHref) }>{ n.Title }</a>
+							} else {
+								{ n.Title }
+							}
+						</p>
+						<span class="pill tone-warn">{ n.Label }</span>
+					</div>
+					if n.TorrentHref != "" {
+						@findPeersButton(n.TorrentHref, n.Title)
+					} else {
+						<a class="btn btn-secondary" href={ templ.SafeURL(n.Href) }>{ n.Action }</a>
+					}
+				</li>
+			}
+		</ul>
+	</section>
 }
 
 // firstTorrent is what a new server shows in place of what's playing.
@@ -110,29 +131,33 @@ templ firstTorrent(routes []string) {
 
 // nowPlaying is the files being read now, as a player streams them, each on a rail that
 // shows what has played, what's cached ahead, and which parts of the file are cached.
-templ nowPlaying(ps []playingView) {
-	<section class="card" aria-labelledby="playing-title">
-		<div class="card-header">
+templ nowPlaying(st dashboardStats) {
+	<section aria-labelledby="playing-title">
+		<div class="section-head">
 			<h2 id="playing-title">Now playing</h2>
-			if len(ps) > 0 {
-				<span class="card-meta">{ countOf(len(ps), "stream") }</span>
+			if len(st.Playing) > 0 {
+				<span class="section-meta">{ countOf(len(st.Playing), "stream") }</span>
 			}
 		</div>
-		if len(ps) == 0 {
-			<p class="muted">Nothing is being read. A file shows here while a player streams it.</p>
+		if len(st.Playing) == 0 {
+			<p class="quiet">Nothing is being read. A file shows here while a player streams it.</p>
 		} else {
-			<ul class="list">
-				for _, p := range ps {
+			<ul class="streams">
+				for _, p := range st.Playing {
 					<li class="stream" id={ p.ID }>
-						<div class="stream-head">
-							<div class="stream-title">
-								<p class="stream-name">{ p.Title }</p>
-								if p.Source != "" {
-									<p class="stream-source">{ p.Source }</p>
+						<div class="row-head">
+							<h3 class="stream-name">
+								if p.TorrentHref != "" {
+									<a href={ templ.SafeURL(p.TorrentHref) }>{ p.Title }</a>
+								} else {
+									{ p.Title }
 								}
-							</div>
+							</h3>
 							<span class={ "pill", "tone-" + p.Status.Level }>{ p.Status.Label }</span>
 						</div>
+						if p.Source != "" {
+							<p class="release wide-only">{ p.Source }</p>
+						}
 						<div class="rail" role="img" aria-label={ p.Position + ", " + p.Buffer }>
 							<span class="rail-buffer" style={ p.BufferedWidth() }></span>
 							<span class="rail-played" style={ p.PlayedWidth() }></span>
@@ -145,18 +170,18 @@ templ nowPlaying(ps []playingView) {
 								}
 							</div>
 						}
-						<p class="stream-facts">
-							<span>{ p.Position }</span>
+						<p class="row-facts">
+							<strong>{ p.Position }</strong>
 							<span>{ p.Buffer }</span>
 							<span>{ p.Transfer }</span>
 						</p>
 						if p.Status.Level == "warn" && p.Status.Reason != "" {
-							<p class="stream-why">
-								{ p.Status.Reason }
+							<div class="stream-why">
+								<p>{ p.Status.Reason }</p>
 								if p.TorrentHref != "" {
-									<a href={ templ.SafeURL(p.TorrentHref) }>Open the torrent</a>
+									@findPeersButton(p.TorrentHref, p.Title)
 								}
-							</p>
+							</div>
 						}
 					</li>
 				}

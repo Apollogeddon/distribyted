@@ -183,21 +183,22 @@ func TestTorrentView(t *testing.T) {
 
 func TestTorrentHealth(t *testing.T) {
 	cases := []struct {
-		name          string
-		ts            dtorrent.TorrentStats
-		level, reason string
+		name                 string
+		ts                   dtorrent.TorrentStats
+		level, label, reason string
 	}{
-		{"healthy", dtorrent.TorrentStats{Peers: 8, Seeders: 5, PieceSize: 1 << 20, AgeSeconds: 60}, "ok", ""},
-		{"still connecting", dtorrent.TorrentStats{AgeSeconds: 5, PieceSize: 1 << 20}, "wait", "Finding peers"},
-		{"no peers", dtorrent.TorrentStats{AgeSeconds: 60, PieceSize: 1 << 20}, "warn", "No peers are connected"},
-		{"one seeder", dtorrent.TorrentStats{Peers: 3, Seeders: 1, AgeSeconds: 60, PieceSize: 1 << 20}, "warn", "Only 1 seeder connected"},
-		{"large pieces are said, but healthy", dtorrent.TorrentStats{Peers: 8, Seeders: 5, AgeSeconds: 60, PieceSize: 16 << 20}, "ok", "Pieces are 16 MiB"},
-		{"no peers and large pieces", dtorrent.TorrentStats{AgeSeconds: 60, PieceSize: 16 << 20}, "warn", "No peers are connected, so nothing more can be downloaded. Pieces are 16 MiB"},
+		{"healthy", dtorrent.TorrentStats{Peers: 8, Seeders: 5, PieceSize: 1 << 20, AgeSeconds: 60}, "ok", "Healthy", ""},
+		{"still connecting", dtorrent.TorrentStats{AgeSeconds: 5, PieceSize: 1 << 20}, "wait", "Connecting", "Finding peers"},
+		{"no peers", dtorrent.TorrentStats{AgeSeconds: 60, PieceSize: 1 << 20}, "warn", "No peers", "Only what's cached will play."},
+		{"one seeder", dtorrent.TorrentStats{Peers: 3, Seeders: 1, AgeSeconds: 60, PieceSize: 1 << 20}, "warn", "1 seeder", "Reads may be slow."},
+		{"large pieces are said, but healthy", dtorrent.TorrentStats{Peers: 8, Seeders: 5, AgeSeconds: 60, PieceSize: 16 << 20}, "ok", "Healthy", "Pieces are 16 MiB"},
+		{"no peers and large pieces", dtorrent.TorrentStats{AgeSeconds: 60, PieceSize: 16 << 20}, "warn", "No peers", "Only what's cached will play. Pieces are 16 MiB"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := torrentHealth(&tc.ts)
 			require.Equal(t, tc.level, h.Level)
+			require.Equal(t, tc.label, h.Label)
 			require.Contains(t, h.Reason, tc.reason)
 		})
 	}

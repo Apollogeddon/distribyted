@@ -62,6 +62,19 @@ func TestTorrentPage(t *testing.T) {
 	require.Contains(t, get(r, "/routes/sonarr/torrents/"+duneHash+"/body").Body.String(), "isn't in this route any more")
 }
 
+// A file whose start is here plays, but one nobody can send the rest of stops, and says so.
+func TestTorrentFileReadiness(t *testing.T) {
+	part, whole := dfs.Readiness{Start: true, End: true, Size: 100, Cached: 40}, dfs.Readiness{Start: true, End: true, Size: 100, Cached: 100}
+	require.True(t, cutShort(torrentView{Stuck: true}, part))
+	require.False(t, cutShort(torrentView{Stuck: true}, whole), "all of it is here")
+	require.False(t, cutShort(torrentView{}, part), "someone can send the rest")
+
+	for readiness, want := range map[string]string{"ready": "Ready to play", "part": "Starts, but may stop", "cold": "Not cached"} {
+		require.Contains(t, renderToString(t, readinessButton(torrentFileView{Readiness: readiness})), want)
+	}
+	require.Equal(t, "tone-warn", readinessTone("part"))
+}
+
 // A torrent's page lists its peers in full, and acts on the whole torrent.
 func TestTorrentPage_PeersAndActions(t *testing.T) {
 	oldFiles, oldPeers := torrentFiles, torrentPeers

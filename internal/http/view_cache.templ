@@ -1,123 +1,135 @@
 package http
 
+import "fmt"
+
 templ cacheView(p cachePage) {
 	@page("Cache", "cache") {
-		@pageHeader("Cache", "What the piece cache holds, torrent by torrent. The pieces read longest ago are evicted first as it fills.")
+		@pageHeader("Cache", "")
 		@cacheList(p)
 	}
 }
 
 // cacheList is the part of the Cache page that refreshes once a torrent's share is freed.
 templ cacheList(p cachePage) {
-	<section id="cache" class="stack" aria-label="Cache" hx-get="/cache/list" hx-trigger="cache-changed from:body, every 30s" hx-swap="morph:outerHTML" hx-ext="morph">
+	<div id="cache" class="sections" hx-get="/cache/list" hx-trigger="cache-changed from:body, every 30s" hx-swap="morph:outerHTML" hx-ext="morph">
 		if !p.HasCache {
 			@emptyState("hard-drive") {
 				The piece cache isn't in use.
 			}
 		} else {
-			<div class="card kpi">
-				<p class="kpi-label">
-					@icon("hard-drive", "cache")
-					Piece cache
-				</p>
-				<p class="kpi-value">{ p.Percent }% <span class="kpi-sub">{ p.Used } of { p.Capacity }</span></p>
-				<div class="meter" role="meter" aria-label="Piece cache used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ p.Percent }>
+			<section class="cache-lead" aria-label="Piece cache">
+				<p class="cache-used"><strong>{ fmt.Sprint(p.Percent) }%</strong> { p.Used } of { p.Capacity }</p>
+				<div class="meter" role="meter" aria-label="Piece cache used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ fmt.Sprint(p.Percent) }>
 					<span style={ p.Width() }></span>
 				</div>
-				if p.Protected != "" {
-					<p class="kpi-note">{ p.Protected }.</p>
-				}
-			</div>
-			if len(p.Torrents) == 0 {
-				@emptyState("hard-drive") {
-					Nothing is cached yet. A torrent's pieces are kept here as they're read.
-				}
-			} else {
-				<div class="card">
-					<ul class="list">
-						for _, t := range p.Torrents {
-							<li class="cached" id={ t.ID }>
-								<div class="cached-main">
-									<p class="cached-name">
-										if t.Href != "" {
-											<a href={ templ.SafeURL(t.Href) }>{ t.Name }</a>
-										} else {
-											{ t.Name }
-										}
-									</p>
-									if t.Release != "" {
-										<p class="torrent-meta release">{ t.Release }</p>
-									}
-									<div class="meter" aria-hidden="true"><span style={ t.Width() }></span></div>
-									<p class="cached-meta">
-										<span>{ t.Size } · { t.Percent }% of the cache</span>
-										<span>{ t.Pieces }</span>
-										if t.LastRead != "" {
-											<span>{ t.LastRead }</span>
-										}
-									</p>
-								</div>
-								<button type="button" class="btn btn-secondary" hx-delete={ t.FreeURL } hx-swap="none" hx-confirm={ t.FreeQuestion } data-confirm-title="Free cache" data-confirm-label="Free">
-									Free<span class="sr-only"> { t.Name }</span>
-								</button>
-							</li>
+			</section>
+		}
+		<div class={ templ.KV("columns columns-even", p.HasCache) }>
+			if p.HasCache {
+				<section aria-labelledby="cached-title">
+					<div class="section-head">
+						<h2 id="cached-title">Cached</h2>
+						if len(p.Torrents) > 0 {
+							<span class="section-meta">{ countOf(len(p.Torrents), "torrent") }</span>
 						}
-					</ul>
-				</div>
+					</div>
+					if len(p.Torrents) == 0 {
+						<p class="quiet">Nothing is cached yet. A torrent's pieces are kept here as they're read.</p>
+					} else {
+						<ul class="cached-list">
+							for _, t := range p.Torrents {
+								@cachedRow(t)
+							}
+						</ul>
+					}
+					if p.Other != "" {
+						<p class="quiet">{ p.Other }</p>
+					}
+				</section>
 			}
-			if p.Other != "" {
-				<p class="filter-count">{ p.Other }</p>
+			@downloads(p)
+		</div>
+		@more("cache-details", "Details") {
+			if p.Protected != "" {
+				<p>{ p.Protected }.</p>
+			}
+			if p.HasCache {
+				<p>The pieces read longest ago are evicted first as it fills.</p>
+			}
+			<p>Read is a player or another app reading through the mount, and what's downloaded ahead of it.</p>
+			if p.FirstByte != "" {
+				<p>{ p.FirstByte }</p>
 			}
 		}
-		@downloads(p)
-	</section>
+	</div>
+}
+
+templ cachedRow(t cachedView) {
+	<li class="cached" id={ t.ID }>
+		<div class="cached-main">
+			<h3 class="cached-name">
+				if t.Href != "" {
+					<a href={ templ.SafeURL(t.Href) }>{ t.Name }</a>
+				} else {
+					{ t.Name }
+				}
+			</h3>
+			if t.Release != "" {
+				<p class="release wide-only">{ t.Release }</p>
+			}
+			<div class="meter thin" aria-hidden="true"><span style={ t.Width() }></span></div>
+			<p class="row-facts">
+				<strong>{ t.Size }</strong>
+				<span>{ fmt.Sprint(t.Percent) }%</span>
+				if t.LastRead != "" {
+					<span>{ t.LastRead }</span>
+				}
+				<span class="wide-only">{ t.Pieces }</span>
+			</p>
+		</div>
+		<button type="button" class="btn btn-secondary" hx-delete={ t.FreeURL } hx-swap="none" hx-confirm={ t.FreeQuestion } data-confirm-title="Free cache" data-confirm-label="Free">
+			Free<span class="sr-only"> { t.Name }</span>
+		</button>
+	</li>
 }
 
 // downloads says what was downloaded and why, so downloading with nothing playing can be
 // explained.
 templ downloads(p cachePage) {
-	<div class="card">
-		<div class="card-header">
-			<h2>Downloaded</h2>
-			<span class="card-meta">since distribyted started, { p.Downloads.Since }</span>
+	<section aria-labelledby="downloads-title">
+		<div class="section-head">
+			<h2 id="downloads-title">Downloaded</h2>
+			<span class="section-meta">started { p.Downloads.Since }</span>
 		</div>
-		<div class="table-scroll">
-			<table class="data-table downloads-table">
-				<thead>
+		<table class="data-table downloads-table">
+			<thead>
+				<tr>
+					<th scope="col">Why</th>
+					<th scope="col" class="num">Last day</th>
+					<th scope="col" class="num">In all</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range p.Downloads.Rows {
 					<tr>
-						<th scope="col">Why</th>
-						<th scope="col" class="num">Last day</th>
-						<th scope="col" class="num">In all</th>
+						<th scope="row">
+							{ r.Reason }
+							if r.Again != "" {
+								<span class="row-note">{ r.Again }</span>
+							}
+						</th>
+						<td class="num">{ r.Day }</td>
+						<td class="num">{ r.Total }</td>
 					</tr>
-				</thead>
-				<tbody>
-					for _, r := range p.Downloads.Rows {
-						<tr>
-							<th scope="row">
-								{ r.Reason }
-								if r.Again != "" {
-									<span class="row-note">{ r.Again }</span>
-								}
-							</th>
-							<td class="num">{ r.Day }</td>
-							<td class="num">{ r.Total }</td>
-						</tr>
-					}
-				</tbody>
-				<tfoot>
-					<tr>
-						<th scope="row">All</th>
-						<td class="num">{ p.Downloads.Day }</td>
-						<td class="num">{ p.Downloads.Total }</td>
-					</tr>
-				</tfoot>
-			</table>
-		</div>
-		<p class="card-foot">
-			Read is a player or another app reading through the mount, and what's downloaded ahead of it.
-			if p.FirstByte != "" {
-				{ " " + p.FirstByte }
-			}
-		</p>
-	</div>
+				}
+			</tbody>
+			<tfoot>
+				<tr>
+					<th scope="row">All</th>
+					<td class="num">{ p.Downloads.Day }</td>
+					<td class="num">{ p.Downloads.Total }</td>
+				</tr>
+			</tfoot>
+		</table>
+	</section>
 }
