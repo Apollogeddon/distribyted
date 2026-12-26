@@ -86,7 +86,7 @@ templ logsList(p logsPage) {
 		}
 		if len(p.Lines) > 0 {
 			<div class="card">
-				<div class="log-scroll" tabindex="0" aria-label="Log entries, newest first">
+				<div class="log-scroll" role="region" tabindex="0" aria-label="Log entries, newest first">
 					<table class="log-table">
 						<thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Component</th><th scope="col">Message</th></tr></thead>
 						<tbody>

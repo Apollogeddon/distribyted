@@ -24,7 +24,7 @@
   /* health only: fine, needs a look, broken */
   --ok: #17743f;
   --ok-soft: #e1f4e8;
-  --warn: #a95807;
+  --warn: #9b5006;
   --warn-soft: #fcefd9;
   --danger: #c22e2a;
   --danger-hover: #a92521;
@@ -110,7 +110,7 @@ a { color: var(--accent-text); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code { white-space: nowrap; font-family: var(--mono); font-size: 0.875em; padding: 0.1em 0.35em; border-radius: 5px; background: var(--surface-2); }
 button, input, select { font: inherit; color: inherit; }
-:focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--radius-sm); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }
 
 .icon { width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em; }
@@ -613,6 +613,7 @@ dialog:has(.combo) { overflow: visible; }
 .filter:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
 .filter[aria-current] { background: var(--accent); border-color: transparent; color: var(--on-accent); }
 
+.log-scroll:focus-visible { outline-offset: -2px; }
 .log-scroll { max-height: calc(100vh - 300px); min-height: 320px; overflow: auto; border-radius: var(--radius); }
 .log-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .log-table th {
@@ -727,6 +728,8 @@ form.filters { flex-wrap: nowrap; }
 /* ---- A torrent's page ---- */
 
 .torrent-name a { color: inherit; }
+/* a title is the way in, so it's easier to hit than its text is tall */
+.stream-name a, .torrent-name a, .cached-name a, .file-title a, .link-source a { display: inline-block; margin: -0.25rem 0; padding: 0.25rem 0; }
 .torrent-lead { display: grid; justify-items: start; gap: 0.5rem; }
 .torrent-lead .state { font-size: 1.1rem; }
 .tfile {
