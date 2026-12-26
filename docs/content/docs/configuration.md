@@ -69,13 +69,17 @@ Core settings for the BitTorrent engine.
 ### `log`
 Configures application logging.
 
-| Field | Description |
-| :--- | :--- |
-| `debug` | Enable verbose debug logging. |
-| `path` | Directory where log files will be saved. |
-| `max_size` | Maximum size of each log file in MB. |
-| `max_backups` | Number of old log files to keep. |
-| `max_age` | Number of days to keep log files. |
+| Field | Description | Default |
+| :--- | :--- | :--- |
+| `debug` | Enable verbose debug logging. | `false` |
+| `path` | Directory where log files will be saved. | (None: no log file) |
+| `max_size` | Maximum size of each log file in MB. `0` means 100. | `50` |
+| `max_backups` | Number of old log files to keep. Older ones are deleted when distribyted starts and whenever a file is full. `0` keeps them all. | `2` |
+| `max_age` | Number of days to keep old log files. `0` keeps them whatever their age. | `0` |
+
+Up to version 1.5.0, a `log` section that left out `max_backups` kept every old log file. It now keeps 2, so the first start after updating deletes the rest: set `max_backups: 0` before updating to keep them.
+
+When a stream's reads keep failing, the torrent engine's "read failed" messages are logged at once the first time, then at most once a minute for each torrent and error, with how many were left out in `left_out`.
 
 ---
 

@@ -1,5 +1,7 @@
 package config
 
+import "gopkg.in/yaml.v3"
+
 // Root is the main yaml config object
 type Root struct {
 	HTTPGlobal *HTTPGlobal    `yaml:"http"`
@@ -18,6 +20,23 @@ type Log struct {
 	MaxSize    int    `yaml:"max_size"`
 	MaxAge     int    `yaml:"max_age"`
 	Path       string `yaml:"path"`
+}
+
+const (
+	DefaultLogMaxBackups = 2
+	DefaultLogMaxSize    = 50 // MB
+)
+
+// UnmarshalYAML fills in what the log section leaves out. It's done here, not in AddDefaults, as
+// 0 has a meaning of its own: every old file kept, and files of 100 MB.
+func (l *Log) UnmarshalYAML(n *yaml.Node) error {
+	type plain Log
+	p := plain{MaxBackups: DefaultLogMaxBackups, MaxSize: DefaultLogMaxSize}
+	if err := n.Decode(&p); err != nil {
+		return err
+	}
+	*l = Log(p)
+	return nil
 }
 
 type TorrentGlobal struct {

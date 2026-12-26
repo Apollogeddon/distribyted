@@ -51,8 +51,8 @@ func DefaultConfig() *Root {
 		},
 		Log: &Log{
 			Path:       logsFolder,
-			MaxBackups: 2,
-			MaxSize:    50,
+			MaxBackups: DefaultLogMaxBackups,
+			MaxSize:    DefaultLogMaxSize,
 		},
 		Routes: []*Route{
 			{
