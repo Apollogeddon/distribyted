@@ -181,7 +181,8 @@ button, input, select { font: inherit; color: inherit; }
 .content > * + * { margin-top: 1.5rem; }
 /* the banners take no room while they have nothing to say */
 .content > [hidden] + *,
-.content > .banner-stack:empty + * { margin-top: 0; }
+.content > .banner-stack:empty,
+.content > [hidden] + .banner-stack:empty + * { margin-top: 0; }
 
 @media (max-width: 899.98px) {
   .main { margin-left: 0; }

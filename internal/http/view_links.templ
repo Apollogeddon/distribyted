@@ -109,7 +109,7 @@ templ linkFormView(f linkForm) {
 			<div class="combo">
 				<input type="text" id="link-source" name="source" value={ f.Source } class="input mono" placeholder="Search, or /movies/Some Film/film.mkv" autocomplete="off" spellcheck="false" required autofocus?={ !f.InDialog }
 					role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="link-source-results" aria-describedby="link-source-hint"
-					hx-get="/links/search" hx-trigger="input changed delay:300ms" hx-target="#link-source-results" hx-swap="innerHTML" hx-sync="this:replace"/>
+					hx-get="/links/search" hx-trigger="input changed delay:300ms" hx-target="#link-source-results" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="unset"/>
 				<div id="link-source-results" class="combo-menu" hidden></div>
 			</div>
 			<p class="hint" id="link-source-hint">Type part of a name to search the mount, or the file's whole path.</p>

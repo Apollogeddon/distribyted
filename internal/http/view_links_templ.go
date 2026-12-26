@@ -546,7 +546,7 @@ func linkFormView(f linkForm) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 51, " role=\"combobox\" aria-autocomplete=\"list\" aria-expanded=\"false\" aria-controls=\"link-source-results\" aria-describedby=\"link-source-hint\" hx-get=\"/links/search\" hx-trigger=\"input changed delay:300ms\" hx-target=\"#link-source-results\" hx-swap=\"innerHTML\" hx-sync=\"this:replace\"><div id=\"link-source-results\" class=\"combo-menu\" hidden></div></div><p class=\"hint\" id=\"link-source-hint\">Type part of a name to search the mount, or the file's whole path.</p></div><div class=\"field\"><label for=\"link-target\">Also show it at</label> <input type=\"text\" id=\"link-target\" name=\"target\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 51, " role=\"combobox\" aria-autocomplete=\"list\" aria-expanded=\"false\" aria-controls=\"link-source-results\" aria-describedby=\"link-source-hint\" hx-get=\"/links/search\" hx-trigger=\"input changed delay:300ms\" hx-target=\"#link-source-results\" hx-swap=\"innerHTML\" hx-sync=\"this:replace\" hx-disabled-elt=\"unset\"><div id=\"link-source-results\" class=\"combo-menu\" hidden></div></div><p class=\"hint\" id=\"link-source-hint\">Type part of a name to search the mount, or the file's whole path.</p></div><div class=\"field\"><label for=\"link-target\">Also show it at</label> <input type=\"text\" id=\"link-target\" name=\"target\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
