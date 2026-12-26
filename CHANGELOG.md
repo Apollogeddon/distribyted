@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/Apollogeddon/distribyted/compare/v1.5.0...v1.6.0) (2026-12-26)
+
+
+### Features
+
+* **web:** A clearer interface that leads with what's playing ([#205](https://github.com/Apollogeddon/distribyted/issues/205)) ([cc7032f](https://github.com/Apollogeddon/distribyted/commit/cc7032f611e03aeb119bac65d4ab597a8e86f236))
+
 ## [1.5.0](https://github.com/Apollogeddon/distribyted/compare/v1.4.1...v1.5.0) (2026-12-25)
 
 
