@@ -7,6 +7,10 @@ The web interface is at `http://localhost:4444` by default (`http.port` in the
 [configuration](../configuration/)). Sign in with `http.user` and `http.pass`. It follows
 your system's light or dark setting.
 
+It has four places: **Dashboard**, **Library**, **Cache** and **System**. Library holds the
+torrents, files and links, and System the log and the shared folders, with buttons under the
+heading to move between them.
+
 A banner at the top of every page says when streaming is in trouble: a read that has waited
 more than ten seconds for data, a file playing from a torrent with no peers left, reads
 that gave up in the last hour, or links still waiting for their torrents a couple of minutes
@@ -35,16 +39,25 @@ as they need nothing from you.
 
 {{< screenshot name="dashboard" alt="The dashboard" >}}
 
-## Routes
+## Library
 
-Each route is a folder of torrents. A torrent's row shows its health, how many of its
-pieces are here, and its peers. **Add magnet** adds a torrent to a route, and the bin
-button removes one.
+### Torrents
 
-The search box above the list keeps the torrents whose name has every word typed, and the
-menu beside it orders them by name, by how much they're moving, with those needing
-attention first, or newest first. Both are part of the page's address, so a reload or a
-bookmark keeps them.
+Torrents are listed by route, each a folder of torrents in every mount. A torrent goes by
+the name your links file it under, such as "Sintel (2010)", with the release's own name
+beneath. One with no links, or whose links are filed under different names, keeps its release
+name. Each row shows the torrent's health, how many of its pieces are here, and its peers.
+**Add magnet** adds a torrent to a route, and the bin button removes one.
+
+**Needs you**, at the top, lists up to three torrents with no peers, the newest first, and
+links to the rest. Only what's cached of them will play. **Look for peers** tries the peers a
+torrent had before and searches the DHT, rather than waiting for its next announce. It can take
+a minute, and a private torrent only gets the first. **Delete** removes the torrent.
+
+The search box above the list keeps the torrents whose title or release name has every word
+typed, and the menu beside it orders them by name, by how much they're moving, with those
+needing attention first, or newest first. Both are part of the page's address, so a reload or
+a bookmark keeps them.
 
 A torrent's name opens its own page: its files, whether each is ready to play, and the
 links that show each one, so you can see what a library would lose before deleting it. Its
@@ -52,16 +65,16 @@ links that show each one, so you can see what a library would lose before deleti
 torrent it has, and its speeds, seeders first. Buttons at the top download the start and end
 of every file, free its cache, or delete it, and its magnet link can be copied.
 
-{{< screenshot name="routes" alt="The Routes page" >}}
+{{< screenshot name="routes" alt="The Library's torrents, with two that need you" >}}
 
 A magnet link that can't be added says why, without closing the dialog.
 
 {{< screenshot name="add-magnet" alt="Adding a magnet link that isn't valid" >}}
 
-## Files
+### Files
 
 Everything the mounts show. Download a file, make a folder, rename or delete what you
-added, or link a file to a second path. Files inside a torrent are managed from Routes.
+added, or link a file to a second path. Files inside a torrent are managed from Torrents.
 
 Each torrent's file says whether it's **Ready to play**: its start and end, which a player
 reads before it shows a frame, are in the piece cache. Select it to see how much of the
@@ -81,9 +94,9 @@ where it was for at least 30% of the file, and, when its duration is known, no f
 twice real time: a library app reading the last minutes for the credits, or reading the
 whole file at full speed, doesn't get the next episode downloaded.
 
-{{< screenshot name="files" alt="The Files page" >}}
+{{< screenshot name="files" alt="The Library's files" >}}
 
-## Links
+### Links
 
 A link shows a file at a second path, such as a film filed the way your library names it.
 In **Add link**, type part of a file's name or folder to search the mount, and pick the
@@ -97,7 +110,7 @@ Until then it's marked **Waiting for its torrent**; a link whose path isn't in t
 isn't waiting for anything is marked **Missing**. The line above the list counts both, and
 **Needs attention** in the menu beside the search box shows only those links.
 
-{{< screenshot name="links" alt="The Links page" >}}
+{{< screenshot name="links" alt="The Library's links" >}}
 
 ## Cache
 
@@ -117,24 +130,26 @@ the next episode, or prepared by hand. A row notes how much of it was downloaded
 time because the cache had evicted it; much of that means the cache is too small. Under it,
 how long the latest files opened waited for their first byte.
 
-## Servers
+## System
 
-Local folders shared as torrents, each with a magnet link that follows the folder's
-contents.
-
-{{< screenshot name="servers" alt="The Servers page" >}}
-
-## Logs
+### Log
 
 The newest entries first, filtered by level. New entries appear as they're written. The
 search box keeps the entries holding every word typed, in their message or fields, such as
 a film's name, a path or a torrent's hash.
 
-{{< screenshot name="logs" alt="The Logs page" >}}
+{{< screenshot name="logs" alt="The log" >}}
+
+### Shared folders
+
+Local folders shared as torrents, each with a magnet link that follows the folder's
+contents. They're set in the `servers` section of the [configuration](../configuration/).
+
+{{< screenshot name="servers" alt="The shared folders" >}}
 
 ## On a phone
 
-Below 900 pixels wide the sidebar becomes a bar along the bottom: Dashboard, Routes, Files
-and Links, with Cache, Servers and Logs under **More**. Log out is at the top right.
+Below 900 pixels wide the sidebar becomes a bar along the bottom with the same four places.
+Log out is at the top right.
 
-{{< screenshot name="mobile" alt="The Routes page and the More sheet on a phone" >}}
+{{< screenshot name="mobile" alt="The dashboard and the Library on a phone" >}}
