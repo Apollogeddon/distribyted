@@ -49,7 +49,7 @@ templ torrentDetailBody(p torrentPage) {
 							<li class="tfile" id={ f.ID }>
 								<p class="tfile-name"><a href={ templ.SafeURL(f.FolderHref) } title="Show in Files">{ f.Name }</a></p>
 								if f.ReadinessURL != "" {
-									@readinessButton(f)
+									@readinessButton(f.Readiness, f.ReadinessURL, f.Name)
 								}
 								<p class="tfile-about">
 									<span>{ f.Size }</span>
@@ -176,11 +176,11 @@ templ torrentDetails(p torrentPage) {
 	</section>
 }
 
-// readinessButton says whether a player can start a file at once, and opens how much of it is
-// cached.
-templ readinessButton(f torrentFileView) {
-	<button type="button" class={ "pill", "pill-button", readinessTone(f.Readiness) } hx-get={ f.ReadinessURL } hx-target="#file-dialog-body" hx-swap="innerHTML" title="How much of it is cached, and download it ahead">
-		switch f.Readiness {
+// readinessButton says whether a player can start the named file at once, and opens how much of
+// it is cached.
+templ readinessButton(readiness, url, name string) {
+	<button type="button" class={ "pill", "pill-button", readinessTone(readiness) } hx-get={ url } hx-target="#file-dialog-body" hx-swap="innerHTML" title="How much of it is cached, and download it ahead">
+		switch readiness {
 			case "ready":
 				Ready to play
 			case "part":
@@ -188,6 +188,6 @@ templ readinessButton(f torrentFileView) {
 			default:
 				Not cached
 		}
-		<span class="sr-only">: { f.Name }</span>
+		<span class="sr-only">: { name }</span>
 	</button>
 }

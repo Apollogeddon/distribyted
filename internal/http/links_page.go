@@ -32,6 +32,14 @@ type linksPage struct {
 // Filtered reports whether the list is narrowed.
 func (p linksPage) Filtered() bool { return p.Query != "" || p.Show == "attention" }
 
+// Summary is how many links there are, when they could be listed.
+func (p linksPage) Summary() string {
+	if p.Error != "" {
+		return ""
+	}
+	return countOf(p.Total, "link")
+}
+
 // The states a link's file can be in.
 const (
 	linkOK      = ""
@@ -49,6 +57,12 @@ type linkView struct {
 	// when it isn't in the mount and isn't waiting for anything.
 	State string
 }
+
+// Name is what the link is called, without its folder.
+func (l linkView) Name() string { return path.Base(l.NewPath) }
+
+// Folder is where the link is.
+func (l linkView) Folder() string { return path.Dir(l.NewPath) }
 
 type linkForm struct {
 	Source, Target string
@@ -220,5 +234,13 @@ func linkAttention(p linksPage) string {
 	if p.Missing > 0 {
 		parts = append(parts, fmt.Sprintf("%d missing from the mount", p.Missing))
 	}
-	return strings.Join(parts, " · ") + "."
+	return strings.Join(parts, " · ")
+}
+
+// showLinks is the link to the n links that need attention.
+func showLinks(n int) string {
+	if n == 1 {
+		return "Show it"
+	}
+	return "Show them"
 }

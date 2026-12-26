@@ -70,7 +70,7 @@ func TestTorrentFileReadiness(t *testing.T) {
 	require.False(t, cutShort(torrentView{}, part), "someone can send the rest")
 
 	for readiness, want := range map[string]string{"ready": "Ready to play", "part": "Starts, but may stop", "cold": "Not cached"} {
-		require.Contains(t, renderToString(t, readinessButton(torrentFileView{Readiness: readiness})), want)
+		require.Contains(t, renderToString(t, readinessButton(readiness, "/files/readiness", "dune.mkv")), want)
 	}
 	require.Equal(t, "tone-warn", readinessTone("part"))
 }

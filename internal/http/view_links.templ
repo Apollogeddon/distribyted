@@ -7,7 +7,7 @@ import (
 
 templ linksView(p linksPage) {
 	@page("Links", "links") {
-		@sectionHeader("Library", "links", "A link shows a file at a second path, such as a film filed the way your library names it.") {
+		@sectionHeader("Library", "links", p.Summary()) {
 			<button type="button" class="btn btn-primary" data-open-dialog="add-link">
 				@icon("plus")
 				Add link
@@ -20,7 +20,7 @@ templ linksView(p linksPage) {
 			<label class="sr-only" for="links-show">Show</label>
 			<select id="links-show" name="show" class="input">
 				<option value="all" selected?={ p.Show != "attention" }>All links</option>
-				<option value="attention" selected?={ p.Show == "attention" }>Needs attention</option>
+				<option value="attention" selected?={ p.Show == "attention" }>Needs you</option>
 			</select>
 		</form>
 		@linksList(p)
@@ -37,7 +37,7 @@ templ linksList(p linksPage) {
 			<p class="filter-count" role="status">
 				{ linkAttention(p) }
 				if p.Show != "attention" {
-					<a href="/links?show=attention" hx-get="/links/list?show=attention&push=1" hx-target="#links" hx-swap="outerHTML">Show them</a>
+					<a href="/links?show=attention" hx-get="/links/list?show=attention&push=1" hx-target="#links" hx-swap="outerHTML">{ showLinks(p.Waiting + p.Missing) }</a>
 				}
 			</p>
 		} else if p.Filtered() {
@@ -50,51 +50,49 @@ templ linksList(p linksPage) {
 			</div>
 		}
 		if len(p.Links) > 0 {
-			<div class="card">
-				<ul class="list">
-					for _, l := range p.Links {
-						<li class="link" id={ l.ID }>
-							<div>
-								<p class="link-target">
-									@icon("link")
-									{ l.NewPath }
-								</p>
-								<p class="link-source">
-									if l.IsDir {
-										A folder made here
-									} else if l.IsFile {
-										A file made here
-									} else {
-										<span>shows <a href={ templ.SafeURL(l.SourceHref) }>{ l.OldPath }</a></span>
-									}
-									if l.Route != "" {
-										<span class="badge badge-accent" title="Route">{ l.Route }</span>
-									}
-									if l.State == "waiting" {
-										<span class="pill tone-wait" title="It appears once its torrent loads.">Waiting for its torrent</span>
-									} else if l.State == "missing" {
-										<span class="pill tone-warn" title="Its path isn't in the mount, and it isn't waiting for a torrent.">Missing</span>
-									}
-								</p>
-							</div>
-							<button type="button" class="btn-icon danger" hx-delete={ l.DeleteURL } hx-swap="none" hx-confirm={ l.DeleteQuestion } data-confirm-title="Delete link" data-confirm-label="Delete" title="Delete">
-								<span class="sr-only">Delete { l.NewPath }</span>
-								@icon("trash-2")
-							</button>
-						</li>
-					}
-				</ul>
-			</div>
+			<ul class="links">
+				for _, l := range p.Links {
+					@linkRow(l)
+				}
+			</ul>
 		} else if p.Error == "" && p.Filtered() {
 			@emptyState("link") {
 				No links match. <a href="/links">Show every link</a>
 			}
 		} else if p.Error == "" {
 			@emptyState("link") {
-				No links yet. Use <strong>Add link</strong>, or the link button next to a file on the <a href="/files">Files</a> page.
+				No links yet. Use <strong>Add link</strong>, or the link button beside a file in <a href="/files">Files</a>.
 			}
 		}
 	</section>
+}
+
+// linkRow is a link's name and folder, the file it shows, and whether anything is wrong.
+templ linkRow(l linkView) {
+	<li class="link" id={ l.ID }>
+		<div class="link-name">
+			<p class="link-title">{ l.Name() }</p>
+			<p class="link-path">{ l.Folder() }</p>
+		</div>
+		<div class="link-shows">
+			if l.IsDir {
+				<p>A folder made here</p>
+			} else if l.IsFile {
+				<p>A file made here</p>
+			} else {
+				<p>shows <a href={ templ.SafeURL(l.SourceHref) }>{ l.OldPath }</a></p>
+			}
+			if l.State == "waiting" {
+				<span class="pill tone-wait" title="It appears once its torrent loads.">Waiting for its torrent</span>
+			} else if l.State == "missing" {
+				<span class="pill tone-warn" title="Its path isn't in the mount, and it isn't waiting for a torrent.">Missing</span>
+			}
+		</div>
+		<button type="button" class="btn-icon danger" hx-delete={ l.DeleteURL } hx-swap="none" hx-confirm={ l.DeleteQuestion } data-confirm-title="Delete link" data-confirm-label="Delete" title="Delete">
+			<span class="sr-only">Delete { l.NewPath }</span>
+			@icon("trash-2")
+		</button>
+	</li>
 }
 
 templ linkFormView(f linkForm) {
@@ -111,7 +109,7 @@ templ linkFormView(f linkForm) {
 					hx-get="/links/search" hx-trigger="input changed delay:300ms" hx-target="#link-source-results" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="unset"/>
 				<div id="link-source-results" class="combo-menu" hidden></div>
 			</div>
-			<p class="hint" id="link-source-hint">Type part of a name to search the mount, or the file's whole path.</p>
+			<p class="hint" id="link-source-hint">Part of a name, or the whole path.</p>
 		</div>
 		<div class="field">
 			<label for="link-target">Also show it at</label>
@@ -122,7 +120,7 @@ templ linkFormView(f linkForm) {
 				} else {
 					aria-describedby="link-target-hint"
 				}/>
-			<p class="hint" id="link-target-hint">A path from the top of the mount. Folders on the way are made for you.</p>
+			<p class="hint" id="link-target-hint">From the top of the mount. New folders are made for you.</p>
 			@fieldError("link-error", f.Error)
 		</div>
 		<div class="actions">

@@ -63,10 +63,14 @@ func newBanner(now, started time.Time, waitingLinks func() []string) []bannerIte
 	}
 	if waitingLinks != nil && now.Sub(started) >= linksSettle {
 		if n := len(waitingLinks()); n > 0 {
+			whose := "their torrents"
+			if n == 1 {
+				whose = "its torrent"
+			}
 			items = append(items, bannerItem{
 				Level:   "wait",
-				Message: fmt.Sprintf("%s still waiting for their torrents to load.", countOf(n, "link")),
-				Href:    "/links?show=attention", Action: "Show them",
+				Message: fmt.Sprintf("%s still waiting for %s to load.", countOf(n, "link"), whose),
+				Href:    "/links?show=attention", Action: showLinks(n),
 			})
 		}
 	}
