@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.7.0](https://github.com/Apollogeddon/distribyted/compare/v1.6.0...v1.7.0) (2026-12-26)
+
+
+### Features
+
+* **web:** A new palette, and a logo that is the same in dark mode ([#207](https://github.com/Apollogeddon/distribyted/issues/207)) ([edd059c](https://github.com/Apollogeddon/distribyted/commit/edd059c7b263d958b09140758ff3ceb4b002b173))
+
+
+### Bug Fixes
+
+* **log:** Keep the log defaults a partial section leaves out, which deletes all but the 2 newest old files unless max_backups is set ([edd059c](https://github.com/Apollogeddon/distribyted/commit/edd059c7b263d958b09140758ff3ceb4b002b173))
+* **log:** Limit repeated read failures to one a minute for each torrent ([edd059c](https://github.com/Apollogeddon/distribyted/commit/edd059c7b263d958b09140758ff3ceb4b002b173))
+
 ## [1.6.0](https://github.com/Apollogeddon/distribyted/compare/v1.5.0...v1.6.0) (2026-12-26)
 
 
