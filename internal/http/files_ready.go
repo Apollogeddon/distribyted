@@ -27,9 +27,7 @@ type readinessView struct {
 	Percent    int
 	Peers      int
 	Asked      string // what was asked for, in words, or ""
-	// Alone is set when some of it isn't here and nobody is sharing it.
-	Alone     bool
-	Preparing bool // something was asked for that isn't all there yet
+	Preparing  bool   // something was asked for that isn't all there yet
 	// WholeTooBig says why the whole file can't be downloaded, when it can't.
 	WholeTooBig string
 }
@@ -72,16 +70,6 @@ func cachedWord(cached bool) string {
 	return "Not cached"
 }
 
-func readinessTone(readiness string) string {
-	switch readiness {
-	case "ready":
-		return "tone-ok"
-	case "part":
-		return "tone-warn"
-	}
-	return "tone-idle"
-}
-
 func newReadinessView(cfs containerFS, conf *config.Root, p string) readinessView {
 	p = path.Clean("/" + p)
 	v := readinessView{Path: p, Name: path.Base(p), URL: "/files/readiness?path=" + url.QueryEscape(p)}
@@ -96,7 +84,6 @@ func newReadinessView(cfs containerFS, conf *config.Root, p string) readinessVie
 		return v
 	}
 	v.Ready, v.Start, v.End, v.Peers = r.Ready(), r.Start, r.End, r.Peers
-	v.Alone = r.Peers == 0 && r.Cached < r.Size
 	v.Size = humanize.IBytes(uint64(max(r.Size, 0)))
 	v.Cached = humanize.IBytes(uint64(max(r.Cached, 0)))
 	if r.Size > 0 {

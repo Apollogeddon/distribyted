@@ -74,7 +74,7 @@ func TestLibraryNamesAndProblems(t *testing.T) {
 	require.Equal(t, 1, p.Shown)
 	got := p.Routes[0].Torrents[0]
 	require.Equal(t, "The Library's Name", got.Title())
-	require.NotContains(t, renderToString(t, torrentRow(got)), first.Name, "the release's own name is on its page")
+	require.Equal(t, first.Name+" · 3 files linked", got.About())
 	require.Contains(t, got.DeleteQuestion(), "“The Library's Name”")
 
 	p.Stuck, p.StuckTotal = []torrentView{got}, 5
@@ -86,7 +86,8 @@ func TestLibraryNamesAndProblems(t *testing.T) {
 	require.Contains(t, body, "Needs you")
 	require.Contains(t, body, `hx-post="`+got.Href+`/peers"`)
 	require.Contains(t, body, "Show all 5")
-	require.Contains(t, body, "Nobody has sent its list of files yet", "there's nothing of it to play")
+	require.Contains(t, body, "5 need you.")
+	require.Contains(t, body, "Nobody has sent its file list yet", "there's nothing of it to play")
 	require.NotContains(t, renderToString(t, routesView(plain)), "Needs you")
 
 	// sorted by what needs attention, all of them are already in view
@@ -128,7 +129,7 @@ func TestFindPeers(t *testing.T) {
 	w := post()
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, "abc", asked)
-	require.Contains(t, w.Header().Get("HX-Trigger"), "Looking for people sharing it")
+	require.Contains(t, w.Header().Get("HX-Trigger"), "Looking for peers")
 	fail = errors.New("no torrent")
 	require.Equal(t, http.StatusNotFound, post().Code)
 

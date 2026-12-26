@@ -1,14 +1,13 @@
 package http
 
 import (
-	"cmp"
 	"fmt"
 	"net/http"
-	"path"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/dustin/go-humanize"
 	"github.com/gin-gonic/gin"
 
 	"github.com/Apollogeddon/distribyted/internal/config"
@@ -31,61 +30,21 @@ type dashboardStats struct {
 	// stream in trouble.
 	Verdict, Problem string
 	Down, Up         string
-	Streams, Waiting int
-	// Needs are the things only someone can put right.
-	Needs []needView
-	// Torrents counts every torrent; MayPause those settled with fewer than two people sharing
-	// all of them, but somebody.
-	Torrents, MayPause int
-	// Links counts the links to files; LinksWaiting those whose torrents are still loading.
-	Links, LinksWaiting int
-	CachePercent        int
-	HasCache            bool
-	Chart               chartView
-	Playing             []playingView
+	// DownSpark and UpSpark are the last minute of speeds as sparkline points.
+	DownSpark, UpSpark string
+	Streams, Waiting   int
+	// Torrents counts every torrent; ShortOfPeers those settled with fewer than two seeders.
+	Torrents, ShortOfPeers int
+	// Links counts the links to files; LinksWaiting and LinksMissing those that need a look.
+	Links, LinksWaiting, LinksMissing int
+	CacheUsed                         string
+	CacheCapacity                     string
+	CachePercent                      int
+	HasCache                          bool
+	Chart                             chartView
+	Playing                           []playingView
 	// Routes are the ones a torrent can be added to.
 	Routes []string
-}
-
-// needView is something that needs a person, and the one thing to do about it: follow Href, or
-// look for people sharing a torrent (FindPeers, the address to ask), which is About.
-type needView struct {
-	Text             string
-	Href, Action     string
-	FindPeers, About string
-}
-
-// Lead is the sentence the dashboard opens with.
-func (s dashboardStats) Lead() string { return cmp.Or(s.Problem, s.Verdict) }
-
-// Aside is how the other streams are, when the lead is about one in trouble.
-func (s dashboardStats) Aside() string {
-	switch others := s.Streams - 1; {
-	case s.Problem == "" && s.Streams == 0 && !s.Empty():
-		return "A film or episode shows here while a player streams it."
-	case s.Problem == "" || others < 1:
-		return ""
-	case s.Waiting > 1:
-		return countOf(s.Waiting, "stream") + " of " + fmt.Sprint(s.Streams) + " are in trouble."
-	case others == 1:
-		return "The other stream is fine."
-	default:
-		return fmt.Sprintf("The other %d streams are fine.", others)
-	}
-}
-
-// AllClear closes what needs someone, or stands in for it.
-func (s dashboardStats) AllClear() string {
-	switch {
-	case s.MayPause > 0 || s.LinksWaiting > 0:
-		if len(s.Needs) > 0 || s.Problem != "" {
-			return "Nothing else needs you."
-		}
-		return "Nothing needs you."
-	case len(s.Needs) > 0 || s.Streams > 0:
-		return "Everything else is fine."
-	}
-	return "Everything is fine."
 }
 
 // Empty reports whether there's nothing here yet. Links without torrents are waiting for them
@@ -196,46 +155,29 @@ func newDashboardStats(fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistor
 	}
 	st := dashboardStats{Down: rate(s.down, 1), Up: rate(s.up, 1), Playing: newPlayingViews(ss, svc, s.at)}
 	if h != nil {
-		st.Chart = newChartView(h.add(s))
+		samples := h.add(s)
+		st.Chart = newChartView(samples)
+		st.DownSpark, st.UpSpark = sparkline(samples, func(x speedSample) int64 { return x.down }), sparkline(samples, func(x speedSample) int64 { return x.up })
 	}
 
 	st.Streams = len(st.Playing)
-	troubled := map[string]bool{}
 	for _, p := range st.Playing {
-		if p.Status.Level != "warn" {
-			continue
-		}
-		st.Waiting++
-		troubled[p.TorrentHref] = true
-		if st.Problem == "" {
-			st.Problem = p.Title + map[string]string{waitingLabel: " is waiting for data.", noPeersLabel: " may stop soon."}[p.Status.Label]
+		if p.Status.Level == "warn" {
+			st.Waiting++
+			if st.Problem == "" {
+				st.Problem = p.Title + map[string]string{"Waiting for data": " is waiting for data.", "No peers": " has no peers left."}[p.Status.Label]
+			}
 		}
 	}
-	st.Verdict = verdict(st.Playing)
+	st.Verdict = verdict(st.Streams)
 
 	if ss != nil {
-		var alone []torrentView
 		for _, ts := range ss.Brief() {
 			st.Torrents++
-			if time.Duration(ts.AgeSeconds*float64(time.Second)) < seederGrace || ts.Seeders > 1 {
-				continue
+			settled := time.Duration(ts.AgeSeconds*float64(time.Second)) >= seederGrace
+			if settled && ts.Seeders < 2 {
+				st.ShortOfPeers++
 			}
-			if ts.Peers > 0 {
-				st.MayPause++
-				continue
-			}
-			// the brief figures don't say how much of it is here
-			full, err := ss.Stats(ts.Hash)
-			if err != nil {
-				continue
-			}
-			tv := newTorrentView(ss.GetRouteFromHash(ts.Hash), full)
-			if tv.Stuck && !troubled[tv.Href] {
-				alone = append(alone, tv)
-			}
-		}
-		if len(alone) > 0 {
-			st.Needs = append(st.Needs, needPeers(alone, torrentTitles(svc)))
 		}
 	}
 	if svc != nil {
@@ -245,22 +187,14 @@ func newDashboardStats(fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistor
 				st.Links++
 			}
 		}
-		st.LinksWaiting = lp.Waiting
-		if lp.Missing > 0 {
-			text := "A link points to a file that isn't there."
-			if lp.Missing > 1 {
-				text = fmt.Sprintf("%d links point to files that aren't there.", lp.Missing)
-			}
-			st.Needs = append(st.Needs, needView{Text: text, Href: "/links?show=attention", Action: "Show me"})
-		}
-	}
-	if n := abandonedSince(s.at.Add(-abandonedWindow)); n > 0 {
-		st.Needs = append(st.Needs, needView{Text: gaveUp(n), Href: "/logs?level=error", Action: "See what happened"})
+		st.LinksWaiting, st.LinksMissing = lp.Waiting, lp.Missing
 	}
 
 	if fc != nil {
 		info := fc.Info()
 		st.HasCache = info.Capacity > 0
+		st.CacheUsed = humanize.IBytes(uint64(max(info.Filled, 0)))
+		st.CacheCapacity = humanize.IBytes(uint64(max(info.Capacity, 0)))
 		if info.Capacity > 0 {
 			st.CachePercent = int(min(info.Filled*100/info.Capacity, 100))
 		}
@@ -268,60 +202,53 @@ func newDashboardStats(fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistor
 	return st
 }
 
-// needPeers says nobody is sharing some torrents: by name, with the way to look again, when
-// it's only one.
-func needPeers(alone []torrentView, titles map[string]libraryName) needView {
-	if len(alone) > 1 {
-		return needView{Text: fmt.Sprintf("Nobody is sharing %d of your torrents, so they may not play.", len(alone)), Href: "/routes?sort=attention", Action: "Show me"}
-	}
-	t := alone[0]
-	t.Library = titles[torrentKey(path.Join("/", t.Route, t.Name))]
-	return needView{Text: "Nobody is sharing " + t.Title() + ", so it may not play.", FindPeers: t.Href + "/peers", About: t.Title()}
-}
-
 var numberWords = []string{"No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"}
 
-func numberWord(n int) string {
-	if n < len(numberWords) {
-		return numberWords[n]
+// verdict is the sentence the dashboard opens with.
+func verdict(streams int) string {
+	switch {
+	case streams == 0:
+		return "Nothing is playing."
+	case streams < len(numberWords):
+		return numberWords[streams] + " stream" + plural(streams) + " playing."
 	}
-	return fmt.Sprint(n)
+	return fmt.Sprintf("%d streams playing.", streams)
 }
 
-// verdict is how the streams are in a sentence, when none is in trouble.
-func verdict(ps []playingView) string {
-	paused, ahead := 0, 0
-	for _, p := range ps {
-		switch {
-		case p.Status.Level == "wait":
-			paused++
-		case p.WellAhead:
-			ahead++
-		}
+// sparkline is the samples' values as polyline points on a 100 by 22 box, scaled to their
+// own peak.
+func sparkline(samples []speedSample, value func(speedSample) int64) string {
+	if len(samples) < 2 {
+		return ""
 	}
-	all := map[int]string{1: "", 2: "both "}
-	each := func(n int) string {
-		if w, ok := all[n]; ok {
-			return w
-		}
-		return "all "
+	var peak int64 = 1
+	for _, x := range samples {
+		peak = max(peak, value(x))
 	}
-	playing := len(ps) - paused
-	switch {
-	case len(ps) == 0:
-		return "Nothing is playing."
-	case playing == 0:
-		return numberWord(paused) + " stream" + plural(paused) + ", " + each(paused) + "paused."
+	pts := make([]string, len(samples))
+	for i, x := range samples {
+		pts[i] = fmt.Sprintf("%.1f,%.1f", float64(i)*100/float64(len(samples)-1), 20-float64(value(x))*18/float64(peak))
 	}
-	out := numberWord(playing) + " stream" + plural(playing) + " playing"
-	if ahead == playing {
-		out += ", " + each(playing) + "well ahead"
-	}
-	if paused > 0 {
-		out += ". " + numberWord(paused) + " paused"
-	}
-	return out + "."
+	return strings.Join(pts, " ")
 }
+
+// LinksNote says which links need a look, or that none do.
+func (s dashboardStats) LinksNote() string {
+	switch {
+	case s.LinksWaiting > 0 && s.LinksMissing > 0:
+		return fmt.Sprintf("%d waiting, %d missing", s.LinksWaiting, s.LinksMissing)
+	case s.LinksWaiting > 0:
+		return fmt.Sprintf("%d waiting", s.LinksWaiting)
+	case s.LinksMissing > 0:
+		return fmt.Sprintf("%d missing", s.LinksMissing)
+	}
+	if s.Links == 0 {
+		return "None yet"
+	}
+	return "All in place"
+}
+
+func (s dashboardStats) CacheWidth() string { return fmt.Sprintf("width: %d%%", s.CachePercent) }
 
 var dashboardHandler = func(conf *config.Root, fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistory, s torrentService, cfs containerFS, waiting func() []string) gin.HandlerFunc {
 	return func(c *gin.Context) {

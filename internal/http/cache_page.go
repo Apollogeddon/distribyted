@@ -63,29 +63,6 @@ func (v cachedView) Width() string { return fmt.Sprintf("width: %d%%", max(v.Per
 
 func (p cachePage) Width() string { return fmt.Sprintf("width: %d%%", p.Percent) }
 
-// Lead says whether the cache is running out of room, and LeadMore what happens then.
-func (p cachePage) Lead() string {
-	switch {
-	case !p.HasCache:
-		return "The cache is off."
-	case p.empty():
-		return "The cache is empty."
-	}
-	return fmt.Sprintf("%d%% full.", p.Percent)
-}
-
-func (p cachePage) LeadMore() string {
-	switch {
-	case !p.HasCache:
-		return "Its size is global_cache_size in the configuration file."
-	case p.empty():
-		return "What's played is kept here, up to " + p.Capacity + ", so it's there to play again."
-	}
-	return "The least recently used is cleared first, so there's nothing to do. It holds " + p.Used + " of " + p.Capacity + "."
-}
-
-func (p cachePage) empty() bool { return len(p.Torrents) == 0 && p.Other == "" && p.Percent == 0 }
-
 // newCachePage lists the cache by torrent, under the names the library has for them
 // (torrentTitles).
 func newCachePage(fc *torrent.PieceCache, ss *torrent.Stats, titles map[string]libraryName, now time.Time) cachePage {
@@ -134,12 +111,12 @@ func newCachePage(fc *torrent.PieceCache, ss *torrent.Stats, titles map[string]l
 				}
 			}
 		}
-		v.FreeQuestion = "Clear the " + v.Size + " “" + v.Name + "” has in the cache? It downloads again when it's next played."
+		v.FreeQuestion = "Free the " + v.Size + " “" + v.Name + "” has in the cache? Its pieces download again when it's next played."
 		page.Torrents = append(page.Torrents, v)
 	}
 	if u.OtherPieces > 0 {
 		page.Other = humanize.IBytes(uint64(u.OtherBytes)) + " in " + countOf(u.OtherPieces, "piece") +
-			" of torrents you've deleted, which goes first as space is needed."
+			" of torrents no longer loaded, which go first as space is needed."
 	}
 	return page
 }
@@ -200,11 +177,11 @@ var cacheFreeHandler = func(fc *torrent.PieceCache, ss *torrent.Stats, s torrent
 			c.String(http.StatusNotFound, "That torrent isn't loaded any more.")
 			return
 		}
-		torrent.EvictFromCache(fc, t)
+		n := torrent.EvictFromCache(fc, t)
 		name := cmp.Or(torrentTitles(s)[torrentKey(path.Join("/", ss.GetRouteFromHash(hash), t.Name()))].Title, t.Name())
 		triggerEvents(c, map[string]any{
 			"cache-changed": true,
-			"toast":         toast{Level: "success", Message: "Cleared “" + name + "” from the cache."},
+			"toast":         toast{Level: "success", Message: "Freed " + countOf(n, "piece") + " of “" + name + "”."},
 		})
 		c.Status(http.StatusOK)
 	}

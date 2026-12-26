@@ -53,7 +53,7 @@ func TestFilesPage_Readiness(t *testing.T) {
 	r, f := readyTree(t, 1024)
 	w := get(r, "/files?path=/torrents/Film")
 	require.Equal(t, http.StatusOK, w.Code)
-	require.Contains(t, w.Body.String(), "Not ready yet")
+	require.Contains(t, w.Body.String(), "Not cached")
 	require.Contains(t, w.Body.String(), `hx-get="/files/readiness?path=%2Ftorrents%2FFilm%2Ffilm.mkv"`)
 
 	f.r.Start, f.r.End = true, true
@@ -74,11 +74,6 @@ func TestFilesReadinessDialog(t *testing.T) {
 	require.Contains(t, body, "256 B of 1.0 KiB (25%)")
 	require.Contains(t, body, `aria-valuenow="25"`)
 	require.NotContains(t, body, `value="stop"`, "nothing to stop")
-
-	r, f := readyTree(t, 1024)
-	f.r.Start, f.r.End, f.r.Peers = true, true, 0
-	w = get(r, "/files/readiness?path="+url.QueryEscape(filmPath))
-	require.Contains(t, w.Body.String(), "It starts at once, but nobody is sharing the rest now.")
 
 	w = get(r, "/files/readiness?path=/torrents/Film/gone.mkv")
 	require.Equal(t, http.StatusOK, w.Code)

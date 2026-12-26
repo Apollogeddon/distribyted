@@ -1,94 +1,87 @@
 package http
 
-import "fmt"
-
 templ cacheView(p cachePage) {
 	@page("Cache", "cache") {
-		@pageHeader("Cache", "")
+		@pageHeader("Cache", "What the piece cache holds, torrent by torrent. The pieces read longest ago are evicted first as it fills.")
 		@cacheList(p)
 	}
 }
 
-// cacheList is the part of the Cache page that refreshes once a torrent's share is freed: is it
-// running out of room, then what's using it.
+// cacheList is the part of the Cache page that refreshes once a torrent's share is freed.
 templ cacheList(p cachePage) {
 	<section id="cache" class="stack" aria-label="Cache" hx-get="/cache/list" hx-trigger="cache-changed from:body, every 30s" hx-swap="morph:outerHTML" hx-ext="morph">
-		<div>
-			<p class="lead">{ p.Lead() }</p>
-			<p class="lead-more">{ p.LeadMore() }</p>
-			if p.HasCache {
-				<div class="meter" role="meter" aria-label="Cache used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ p.Percent }>
+		if !p.HasCache {
+			@emptyState("hard-drive") {
+				The piece cache isn't in use.
+			}
+		} else {
+			<div class="card kpi">
+				<p class="kpi-label">
+					@icon("hard-drive", "cache")
+					Piece cache
+				</p>
+				<p class="kpi-value">{ p.Percent }% <span class="kpi-sub">{ p.Used } of { p.Capacity }</span></p>
+				<div class="meter" role="meter" aria-label="Piece cache used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ p.Percent }>
 					<span style={ p.Width() }></span>
 				</div>
-			}
-		</div>
-		if len(p.Torrents) > 0 {
-			<div class="card">
-				<h2 class="card-title">What's using it</h2>
-				<ul class="list">
-					for _, t := range p.Torrents {
-						<li class="cached" id={ t.ID }>
-							<div>
-								<p class="cached-name">
-									if t.Href != "" {
-										<a href={ templ.SafeURL(t.Href) }>{ t.Name }</a>
-									} else {
-										{ t.Name }
-									}
-								</p>
-								<p class="cached-meta">
-									if t.LastRead != "" {
-										{ t.Size }, { t.LastRead }
-									} else {
-										{ t.Size }
-									}
-								</p>
-							</div>
-							<button type="button" class="btn btn-secondary" hx-delete={ t.FreeURL } hx-swap="none" hx-confirm={ t.FreeQuestion } data-confirm-title="Clear from the cache" data-confirm-label="Clear">
-								Clear<span class="sr-only"> { t.Name }</span>
-							</button>
-						</li>
-					}
-				</ul>
-			</div>
-		}
-		if p.Other != "" {
-			<p class="filter-count">{ p.Other }</p>
-		}
-		<div>
-			if p.HasCache {
-				@more("cache-details", "Details") {
-					if p.Protected != "" {
-						<p>{ p.Protected }.</p>
-					}
-					if len(p.Torrents) > 0 {
-						<ul class="paths">
-							for _, t := range p.Torrents {
-								<li>
-									if t.Release != "" {
-										{ t.Release }
-									} else {
-										{ t.Name }
-									}
-									<span>{ fmt.Sprint(t.Percent) }% of the cache, in { t.Pieces }</span>
-								</li>
-							}
-						</ul>
-					}
+				if p.Protected != "" {
+					<p class="kpi-note">{ p.Protected }.</p>
 				}
+			</div>
+			if len(p.Torrents) == 0 {
+				@emptyState("hard-drive") {
+					Nothing is cached yet. A torrent's pieces are kept here as they're read.
+				}
+			} else {
+				<div class="card">
+					<ul class="list">
+						for _, t := range p.Torrents {
+							<li class="cached" id={ t.ID }>
+								<div class="cached-main">
+									<p class="cached-name">
+										if t.Href != "" {
+											<a href={ templ.SafeURL(t.Href) }>{ t.Name }</a>
+										} else {
+											{ t.Name }
+										}
+									</p>
+									if t.Release != "" {
+										<p class="torrent-meta release">{ t.Release }</p>
+									}
+									<div class="meter" aria-hidden="true"><span style={ t.Width() }></span></div>
+									<p class="cached-meta">
+										<span>{ t.Size } · { t.Percent }% of the cache</span>
+										<span>{ t.Pieces }</span>
+										if t.LastRead != "" {
+											<span>{ t.LastRead }</span>
+										}
+									</p>
+								</div>
+								<button type="button" class="btn btn-secondary" hx-delete={ t.FreeURL } hx-swap="none" hx-confirm={ t.FreeQuestion } data-confirm-title="Free cache" data-confirm-label="Free">
+									Free<span class="sr-only"> { t.Name }</span>
+								</button>
+							</li>
+						}
+					</ul>
+				</div>
 			}
-			@more("cache-downloads", "What was downloaded, and why") {
-				@downloads(p)
+			if p.Other != "" {
+				<p class="filter-count">{ p.Other }</p>
 			}
-		</div>
+		}
+		@downloads(p)
 	</section>
 }
 
 // downloads says what was downloaded and why, so downloading with nothing playing can be
 // explained.
 templ downloads(p cachePage) {
-	<p>Counted since distribyted started, { p.Downloads.Since }.</p>
-	<div class="table-scroll">
+	<div class="card">
+		<div class="card-header">
+			<h2>Downloaded</h2>
+			<span class="card-meta">since distribyted started, { p.Downloads.Since }</span>
+		</div>
+		<div class="table-scroll">
 			<table class="data-table downloads-table">
 				<thead>
 					<tr>
@@ -120,10 +113,11 @@ templ downloads(p cachePage) {
 				</tfoot>
 			</table>
 		</div>
-	<p>
+		<p class="card-foot">
 			Read is a player or another app reading through the mount, and what's downloaded ahead of it.
 			if p.FirstByte != "" {
 				{ " " + p.FirstByte }
 			}
-	</p>
+		</p>
+	</div>
 }

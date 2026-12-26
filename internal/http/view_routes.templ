@@ -4,7 +4,7 @@ import "fmt"
 
 templ routesView(p routesPage) {
 	@page("Library", "routes") {
-		@sectionHeader("Library", "routes", "") {
+		@sectionHeader("Library", "routes", p.Summary()) {
 			if len(p.Names) > 0 {
 				@addMagnetButton()
 			}
@@ -28,7 +28,7 @@ templ routesView(p routesPage) {
 templ addMagnetButton() {
 	<button type="button" class="btn btn-primary" data-open-dialog="add-magnet">
 		@icon("plus")
-		Add torrent
+		Add magnet
 	</button>
 }
 
@@ -36,7 +36,7 @@ templ addMagnetButton() {
 templ addMagnetDialog(routes []string) {
 	if len(routes) > 0 {
 		<dialog id="add-magnet" aria-labelledby="add-magnet-title">
-			@dialogHead("add-magnet-title", "Add a torrent")
+			@dialogHead("add-magnet-title", "Add a magnet")
 			@magnetFormView(addMagnetForm{Names: routes})
 		</dialog>
 	}
@@ -44,7 +44,7 @@ templ addMagnetDialog(routes []string) {
 
 // addRouteHint says how to add the first route, which only the configuration file can.
 templ addRouteHint() {
-	Torrents go in folders, and there isn't one yet. Add <code>- name: films</code> under <code>routes</code> in the configuration file, then restart distribyted.
+	No routes yet. Add one, such as <code>- name: films</code>, under <code>routes</code> in the configuration file, then restart distribyted.
 }
 
 // routesTable is the part of the torrents page that refreshes. It waits while a dialog is open,
@@ -54,10 +54,13 @@ templ routesTable(p routesPage) {
 		// a search puts its results first, which on a phone these would push out of view
 		if len(p.Stuck) > 0 && !p.Filtered() {
 			<article class="card" aria-labelledby="stuck-title">
-				<h2 id="stuck-title" class="card-title needs-you">
-					@icon("triangle-alert")
-					Needs you
-				</h2>
+				<header class="card-header">
+					<h2 id="stuck-title" class="needs-you">
+						@icon("triangle-alert")
+						Needs you
+					</h2>
+					<span class="card-meta">{ countOf(p.StuckTotal, "torrent") }</span>
+				</header>
 				<ul class="list">
 					for _, t := range p.Stuck {
 						@stuckRow(t)
@@ -67,33 +70,32 @@ templ routesTable(p routesPage) {
 					<p class="card-more"><a href="/routes?sort=attention">Show all { fmt.Sprint(p.StuckTotal) }</a></p>
 				}
 			</article>
-		} else if p.Total > 0 && !p.Filtered() {
-			<p class="filter-count">Nothing here needs you.</p>
 		}
 		if p.Filtered() {
 			<p class="filter-count" role="status">{ fmt.Sprintf("%d of %s match “%s”", p.Shown, countOf(p.Total, "torrent"), p.Query) }</p>
 		}
 		for _, r := range p.Routes {
-			<article class="group">
-				<header class="group-head">
-					<h2>{ r.Name }</h2>
+			<article class="card">
+				<header class="card-header">
+					<h2>
+						@icon("folder")
+						{ r.Name }
+					</h2>
 					if len(r.Torrents) != r.Total {
 						<span class="card-meta">{ fmt.Sprintf("%d of %s", len(r.Torrents), countOf(r.Total, "torrent")) }</span>
 					} else {
 						<span class="card-meta">{ countOf(r.Total, "torrent") }</span>
 					}
 				</header>
-				<div class="card">
-					if len(r.Torrents) == 0 {
-						<p class="empty-inline">No torrents yet. Use <strong>Add torrent</strong> to add one.</p>
-					} else {
-						<ul class="list">
-							for _, t := range r.Torrents {
-								@torrentRow(t)
-							}
-						</ul>
-					}
-				</div>
+				if len(r.Torrents) == 0 {
+					<p class="empty-inline">No torrents yet. Use <strong>Add magnet</strong> to add one.</p>
+				} else {
+					<ul class="list">
+						for _, t := range r.Torrents {
+							@torrentRow(t)
+						}
+					</ul>
+				}
 			</article>
 		}
 		if len(p.Routes) == 0 && p.Filtered() {
@@ -108,36 +110,86 @@ templ routesTable(p routesPage) {
 	</section>
 }
 
-// stuckRow is a torrent nobody shares, with the one thing to do about it. Deleting it is on its
-// own page, with what would be lost.
+// stuckRow is a torrent nobody shares, with what can be done about it.
 templ stuckRow(t torrentView) {
-	<li class="need" id={ "stuck-" + t.ID }>
+	<li class="stuck" id={ "stuck-" + t.ID }>
 		<div>
 			<p class="torrent-name"><a href={ templ.SafeURL(t.Href) }>{ t.Title() }</a></p>
-			<p class="need-why">{ t.StuckReason() }</p>
+			<p class="health">
+				<span class="pill tone-warn">No peers</span>
+				<span class="health-text">{ t.StuckReason() }</span>
+			</p>
 		</div>
-		@lookAgainButton(t.Href+"/peers", t.Title())
+		<div class="stuck-actions">
+			@findPeersButton(t)
+			<button type="button" class="btn btn-secondary danger" hx-delete={ t.DeleteURL } hx-swap="none" hx-confirm={ t.DeleteQuestion() } data-confirm-title="Delete torrent" data-confirm-label="Delete">
+				@icon("trash-2")
+				Delete
+				<span class="sr-only">{ t.Title() }</span>
+			</button>
+		</div>
 	</li>
 }
 
-// lookAgainButton looks for people sharing a torrent, by the address that does it.
-templ lookAgainButton(url, title string) {
-	<button type="button" class="btn btn-secondary" hx-post={ url } hx-swap="none">
-		Look again
-		<span class="sr-only">{ "for people sharing " + title }</span>
+templ findPeersButton(t torrentView) {
+	<button type="button" class="btn btn-secondary" hx-post={ t.Href + "/peers" } hx-swap="none">
+		@icon("users")
+		Look for peers
+		<span class="sr-only">{ "for " + t.Title() }</span>
 	</button>
 }
 
-// torrentRow is a torrent's name and how it is. The rest is on its own page.
 templ torrentRow(t torrentView) {
 	<li class="torrent" id={ t.ID }>
-		<div>
+		<div class="torrent-main">
 			<p class="torrent-name"><a href={ templ.SafeURL(t.Href) }>{ t.Title() }</a></p>
-			@stateLine(t.StatusLevel(), t.Status())
+			if about := t.About(); about != "" {
+				<p class="torrent-meta release">{ about }</p>
+			}
+			if len(t.Pieces) > 0 {
+				<div class="pieces" role="img" aria-label={ t.Progress }>
+					for _, s := range t.Pieces {
+						<span class={ s.Class } style={ "width: " + s.Width } title={ s.Label }></span>
+					}
+				</div>
+				<p class="torrent-meta">{ t.Progress } · { t.PieceSize } pieces</p>
+			} else {
+				<div class="pieces pending" aria-hidden="true"></div>
+			}
+			<p class="health">
+				<span class={ "pill", "tone-" + t.Health.Level }>{ t.Health.Label }</span>
+				if t.Health.Reason != "" {
+					<span class="health-text">{ t.Health.Reason }</span>
+				}
+			</p>
 		</div>
-		if speed := t.Speed(); speed != "" {
-			<p class="torrent-speed">{ speed }</p>
-		}
+		<dl class="stats">
+			<div>
+				<dt>
+					@icon("arrow-down")
+					Down
+				</dt>
+				<dd>{ t.Down }</dd>
+			</div>
+			<div>
+				<dt>
+					@icon("arrow-up")
+					Up
+				</dt>
+				<dd>{ t.Up }</dd>
+			</div>
+			<div>
+				<dt>
+					@icon("users")
+					Peers
+				</dt>
+				<dd>{ fmt.Sprint(t.Peers) } <small>({ fmt.Sprint(t.Seeders) } seeding)</small></dd>
+			</div>
+		</dl>
+		<button type="button" class="btn-icon danger" hx-delete={ t.DeleteURL } hx-swap="none" hx-confirm={ t.DeleteQuestion() } data-confirm-title="Delete torrent" data-confirm-label="Delete" title="Delete">
+			<span class="sr-only">Delete { t.Title() }</span>
+			@icon("trash-2")
+		</button>
 	</li>
 }
 
@@ -157,14 +209,14 @@ templ magnetFormView(f addMagnetForm) {
 				@fieldError("add-magnet-error", f.Error)
 			</div>
 			<div class="field">
-				<label for="add-magnet-route">Where to put it</label>
+				<label for="add-magnet-route">Route</label>
 				<select id="add-magnet-route" name="route" class="input">
 					for _, n := range f.Names {
 						<option value={ n } selected?={ n == f.Route }>{ n }</option>
 					}
 				</select>
 			</div>
-			<p class="hint">It's added once somebody sharing it has sent its list of files, which can take a little while.</p>
+			<p class="hint">distribyted waits for the torrent's file list before adding it, which can take a little while.</p>
 			<div class="actions">
 				<button type="button" class="btn btn-secondary" data-close-dialog>Cancel</button>
 				<button type="submit" class="btn btn-primary"><span class="spinner" aria-hidden="true"></span> Add</button>
