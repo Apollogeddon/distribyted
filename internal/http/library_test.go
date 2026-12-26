@@ -22,6 +22,9 @@ func TestTitleOf(t *testing.T) {
 		"/films/Arrival (2016).mkv":                       "Arrival (2016)",
 		"/Arrival.mkv":                                    "Arrival",
 		"/shows/Season of the Witch/film.mkv":             "Season of the Witch",
+		"/films/Arrival (2016)/CD1/arrival.mkv":           "Arrival (2016)",
+		"/films/Arrival (2016)/Subs/arrival.en.srt":       "Arrival (2016)",
+		"/films/Extras (2005)/film.mkv":                   "Extras (2005)",
 	} {
 		require.Equal(t, want, titleOf(p), p)
 	}
@@ -75,12 +78,42 @@ func TestLibraryNamesAndProblems(t *testing.T) {
 	require.Contains(t, got.DeleteQuestion(), "“The Library's Name”")
 
 	p.Stuck, p.StuckTotal = []torrentView{got}, 5
-	body := renderToString(t, routesView(p))
+	require.NotContains(t, renderToString(t, routesView(p)), "Needs you", "a search shows its results first")
+
+	all := newRoutesPageFor(routesConf("radarr"), stats, titles, "", "")
+	all.Stuck, all.StuckTotal = []torrentView{got}, 5
+	body := renderToString(t, routesView(all))
 	require.Contains(t, body, "Needs you")
 	require.Contains(t, body, `hx-post="`+got.Href+`/peers"`)
 	require.Contains(t, body, "Show all 5")
 	require.Contains(t, body, "5 need you.")
+	require.Contains(t, body, "Nobody has sent its file list yet", "there's nothing of it to play")
 	require.NotContains(t, renderToString(t, routesView(plain)), "Needs you")
+
+	// sorted by what needs attention, all of them are already in view
+	all.Sort = "attention"
+	require.NotContains(t, renderToString(t, routesView(all)), "Show all 5")
+}
+
+// A torrent nobody shares comes before one short of seeders, even while it has no file list,
+// and titles order the rest.
+func TestSortTorrents_Library(t *testing.T) {
+	warn, wait, ok := health{Level: "warn"}, health{Level: "wait"}, health{Level: "ok"}
+	ts := []torrentView{
+		{Name: "a.release", Library: libraryName{Title: "Zebra"}, Health: ok},
+		{Name: "z.release", Library: libraryName{Title: "Aardvark"}, Health: warn},
+		{Name: "m.release", Health: wait, Stuck: true},
+	}
+	names := func() (out []string) {
+		for _, t := range ts {
+			out = append(out, t.Title())
+		}
+		return out
+	}
+	sortTorrents(ts, "name")
+	require.Equal(t, []string{"Aardvark", "m.release", "Zebra"}, names())
+	sortTorrents(ts, "attention")
+	require.Equal(t, []string{"m.release", "Aardvark", "Zebra"}, names())
 }
 
 func TestFindPeers(t *testing.T) {
@@ -99,6 +132,12 @@ func TestFindPeers(t *testing.T) {
 	require.Contains(t, w.Header().Get("HX-Trigger"), "Looking for peers")
 	fail = errors.New("no torrent")
 	require.Equal(t, http.StatusNotFound, post().Code)
+
+	w = httptest.NewRecorder()
+	r = gin.New()
+	r.POST("/peers", findPeersHandler(nil))
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/peers", nil))
+	require.Equal(t, http.StatusServiceUnavailable, w.Code)
 }
 
 func renderToString(t *testing.T, c templ.Component) string {

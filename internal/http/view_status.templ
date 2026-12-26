@@ -11,7 +11,7 @@ templ serversView(p serversPage) {
 }
 
 templ serversList(p serversPage) {
-	<section id="servers" class="stack" aria-label="Servers" hx-get="/servers/list" hx-trigger="every 5s [document.visibilityState === 'visible']" hx-swap="morph:outerHTML" hx-ext="morph">
+	<section id="servers" class="stack" aria-label="Shared folders" hx-get="/servers/list" hx-trigger="every 5s [document.visibilityState === 'visible']" hx-swap="morph:outerHTML" hx-ext="morph">
 		for _, s := range p.Servers {
 			<article class="card">
 				<header class="card-header">

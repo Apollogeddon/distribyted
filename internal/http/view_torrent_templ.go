@@ -156,9 +156,9 @@ func torrentDetailView(p torrentPage) templ.Component {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var8 string
-					templ_7745c5c3_Var8, templ_7745c5c3_Err = templruntime.NewAttributeExpression("Free what “" + p.Torrent.Name + "” has in the cache? Its pieces download again when it's next played.").Resolve(ctx)
+					templ_7745c5c3_Var8, templ_7745c5c3_Err = templruntime.NewAttributeExpression("Free what “" + p.Torrent.Title() + "” has in the cache? Its pieces download again when it's next played.").Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `view_torrent.templ`, Line: 30, Col: 212}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `view_torrent.templ`, Line: 30, Col: 215}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var8)
 					if templ_7745c5c3_Err != nil {

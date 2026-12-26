@@ -21,8 +21,8 @@ import (
 	"github.com/Apollogeddon/distribyted/internal/torrent"
 )
 
-// The Routes page is rendered on the server: the page and the fragments htmx swaps into it
-// come from the same templates, routes.html and routes_table.html.
+// The library's torrents page is rendered on the server: the page and the fragments htmx swaps
+// into it come from the same templates.
 
 const (
 	// seederGrace withholds the few-seeders warning while a new torrent is still connecting:
@@ -63,7 +63,7 @@ type sortOption struct {
 	Selected     bool
 }
 
-// routesSorts are the orders the Routes page offers, the first the default.
+// routesSorts are the orders the torrents page offers, the first the default.
 var routesSorts = []sortOption{
 	{Value: "name", Label: "Name"},
 	{Value: "active", Label: "Most active"},
@@ -110,6 +110,22 @@ func (t torrentView) About() string {
 
 func (t torrentView) DeleteQuestion() string {
 	return "Delete “" + t.Title() + "” from " + t.Route + "? Its files disappear from every mount, and links to them stop working."
+}
+
+// StuckReason says what having no peers means for the torrent.
+func (t torrentView) StuckReason() string {
+	if len(t.Pieces) == 0 {
+		return "Nobody has sent its file list yet, so none of it can play."
+	}
+	return "Nobody connected is sharing it, so only what's cached will play."
+}
+
+// attention orders torrents for the attention sort: those nobody shares, then by health.
+func (t torrentView) attention() int {
+	if t.Stuck {
+		return -1
+	}
+	return healthRank[t.Health.Level]
 }
 
 type pieceSegment struct {
@@ -245,7 +261,7 @@ func sortTorrents(ts []torrentView, by string) {
 				return c
 			}
 		case "attention":
-			if c := cmp.Compare(healthRank[a.Health.Level], healthRank[b.Health.Level]); c != 0 {
+			if c := cmp.Compare(a.attention(), b.attention()); c != 0 {
 				return c
 			}
 		case "newest":
@@ -417,7 +433,7 @@ var routesDeleteHandler = func(s torrentService) gin.HandlerFunc {
 			c.String(http.StatusInternalServerError, "Couldn't delete the torrent: %s", err)
 			return
 		}
-		// from the torrent's own page, which is gone now, back to Routes
+		// from the torrent's own page, which is gone now, back to the library
 		if c.Query("redirect") != "" {
 			c.Header("HX-Redirect", "/routes")
 		}

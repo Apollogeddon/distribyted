@@ -14,7 +14,7 @@ templ routesView(p routesPage) {
 		<form class="filters" role="search" hx-get="/routes/table" hx-target="#routes" hx-swap="outerHTML" hx-trigger="input delay:300ms, change, submit" hx-sync="this:replace">
 			<input type="hidden" name="push" value="1"/>
 			<label class="sr-only" for="routes-q">Search torrents</label>
-			<input type="search" id="routes-q" name="q" value={ p.Query } class="input" placeholder="Search your library" autocomplete="off" spellcheck="false"/>
+			<input type="search" id="routes-q" name="q" value={ p.Query } class="input" placeholder="Search torrents" autocomplete="off" spellcheck="false"/>
 			<label class="sr-only" for="routes-sort">Sort by</label>
 			<select id="routes-sort" name="sort" class="input">
 				for _, o := range p.Sorts {
@@ -30,11 +30,12 @@ templ routesView(p routesPage) {
 	}
 }
 
-// routesTable is the part of the Routes page that refreshes. It waits while a dialog is open,
+// routesTable is the part of the torrents page that refreshes. It waits while a dialog is open,
 // so a refresh can't move a button out from under a confirmation.
 templ routesTable(p routesPage) {
-	<section id="routes" class="stack" aria-label="Routes" hx-get={ p.TableURL } hx-trigger="every 2s [document.visibilityState === 'visible' && !document.querySelector('dialog[open]')], routes-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
-		if len(p.Stuck) > 0 {
+	<section id="routes" class="stack" aria-label="Torrents" hx-get={ p.TableURL } hx-trigger="every 2s [document.visibilityState === 'visible' && !document.querySelector('dialog[open]')], routes-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
+		// a search puts its results first, which on a phone these would push out of view
+		if len(p.Stuck) > 0 && !p.Filtered() {
 			<article class="card" aria-labelledby="stuck-title">
 				<header class="card-header">
 					<h2 id="stuck-title" class="needs-you">
@@ -48,7 +49,7 @@ templ routesTable(p routesPage) {
 						@stuckRow(t)
 					}
 				</ul>
-				if p.StuckTotal > len(p.Stuck) {
+				if p.StuckTotal > len(p.Stuck) && p.Sort != "attention" {
 					<p class="card-more"><a href="/routes?sort=attention">Show all { fmt.Sprint(p.StuckTotal) }</a></p>
 				}
 			</article>
@@ -99,7 +100,7 @@ templ stuckRow(t torrentView) {
 			<p class="torrent-name"><a href={ templ.SafeURL(t.Href) }>{ t.Title() }</a></p>
 			<p class="health">
 				<span class="pill tone-warn">No peers</span>
-				<span class="health-text">Nobody connected is sharing it, so only what's cached will play.</span>
+				<span class="health-text">{ t.StuckReason() }</span>
 			</p>
 		</div>
 		<div class="stuck-actions">
@@ -114,7 +115,7 @@ templ stuckRow(t torrentView) {
 }
 
 templ findPeersButton(t torrentView) {
-	<button type="button" class="btn btn-secondary" hx-post={ t.Href + "/peers" } hx-swap="none" hx-disabled-elt="this">
+	<button type="button" class="btn btn-secondary" hx-post={ t.Href + "/peers" } hx-swap="none">
 		@icon("users")
 		Look for peers
 		<span class="sr-only">{ "for " + t.Title() }</span>

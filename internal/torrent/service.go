@@ -135,6 +135,8 @@ type Service struct {
 	timings    *Timings
 	// peersOffered is when each torrent was last given its saved peers (see offerPeers)
 	peersOffered map[string]time.Time
+	// dhtSearches are the torrents FindPeers is searching the DHT for
+	dhtSearches map[string]bool
 }
 
 type healthState struct {
@@ -162,6 +164,7 @@ func NewService(loaders []loader.Loader, db loader.LoaderAdder, stats *Stats, c 
 		lastHealth:             make(map[string]healthState),
 		timings:                tm,
 		peersOffered:           make(map[string]time.Time),
+		dhtSearches:            make(map[string]bool),
 	}
 
 	// both loops read stats, which some callers, tests among them, don't give

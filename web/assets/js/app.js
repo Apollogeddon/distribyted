@@ -1,6 +1,6 @@
-// Shared by every page, which Go renders: dialogs, the confirm dialog, toasts, the
-// offline banner, the Add link form's file dropdown, and
-// the glue between htmx responses and them. Pages need no other script.
+// Shared by every page, which Go renders: dialogs, the confirm dialog, toasts, the offline
+// banner, the Add link form's file dropdown, and the glue between htmx responses and them.
+// Pages need no other script.
 (function () {
     "use strict";
 

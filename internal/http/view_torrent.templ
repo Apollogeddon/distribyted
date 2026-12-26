@@ -27,7 +27,7 @@ templ torrentDetailView(p torrentPage) {
 						@icon("download")
 						Start and end of every file
 					</button>
-					<button type="button" class="btn btn-secondary" hx-delete={ p.FreeURL } hx-swap="none" hx-confirm={ "Free what “" + p.Torrent.Name + "” has in the cache? Its pieces download again when it's next played." } data-confirm-title="Free cache" data-confirm-label="Free">
+					<button type="button" class="btn btn-secondary" hx-delete={ p.FreeURL } hx-swap="none" hx-confirm={ "Free what “" + p.Torrent.Title() + "” has in the cache? Its pieces download again when it's next played." } data-confirm-title="Free cache" data-confirm-label="Free">
 						@icon("hard-drive")
 						Free cache
 					</button>

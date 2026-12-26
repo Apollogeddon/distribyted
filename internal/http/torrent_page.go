@@ -116,7 +116,6 @@ func newTorrentPage(ss *torrent.Stats, s torrentService, cfs containerFS, route,
 	base := torrentHref(route, hash)
 	page.PrepareURL, page.FreeURL = base+"/prepare", "/cache/torrents/"+hash
 	page.DeleteURL = base + "?redirect=1"
-	page.DeleteQuestion = "Delete “" + t.Name() + "” from " + route + "? Its files disappear from every mount, and links to them stop working."
 	page.Magnet = (&metainfo.Magnet{InfoHash: t.InfoHash(), DisplayName: t.Name()}).String()
 	page.Peers = newPeerViews(t)
 	if ts, err := ss.Stats(hash); err == nil {
@@ -126,6 +125,7 @@ func newTorrentPage(ss *torrent.Stats, s torrentService, cfs containerFS, route,
 	} else {
 		page.Torrent = torrentView{Name: t.Name(), Route: route, Hash: hash}
 	}
+	page.DeleteQuestion = page.Torrent.DeleteQuestion()
 
 	// every link's source, to find the links that show each file
 	links := map[string][]string{}

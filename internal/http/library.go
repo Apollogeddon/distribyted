@@ -29,8 +29,9 @@ type libraryName struct {
 	Files int    // how many of its files are linked
 }
 
-// seasonFolder is a folder inside a show's, which doesn't name it.
-var seasonFolder = regexp.MustCompile(`(?i)^(season|series|specials?|disc|disk|cd)\b[\s._-]*\d*$`)
+// seasonFolder is a folder inside a title's, which doesn't name it: a season, a disc, or the
+// subtitles and extras kept beside a film.
+var seasonFolder = regexp.MustCompile(`(?i)^((season|series|disc|disk|cd)[\s._-]*\d*|specials?|subs|subtitles|extras|featurettes)$`)
 
 // titleOf is the title a library path files something under: the folder named after it, or the
 // file's own name when it's straight in a library's folder.
@@ -79,6 +80,10 @@ func stuck(ts *torrent.TorrentStats) bool {
 // findPeersHandler looks for a torrent's peers now rather than at its next announce.
 var findPeersHandler = func(s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if s == nil {
+			c.String(http.StatusServiceUnavailable, "Torrents aren't running.")
+			return
+		}
 		if err := s.FindPeers(strings.ToLower(c.Param("hash"))); err != nil {
 			c.String(http.StatusNotFound, "That torrent isn't here any more.")
 			return
