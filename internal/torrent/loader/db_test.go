@@ -235,3 +235,20 @@ func TestDB_Added(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, added)
 }
+
+func TestDB_RoutesOf(t *testing.T) {
+	db, err := NewDB("")
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	const h = "c9e15763f722f23e98a29decdfae341b98d53056"
+	require.NoError(t, db.AddMagnet("films", "magnet:?xt=urn:btih:"+h))
+	require.NoError(t, db.AddMagnet("shows", "magnet:?xt=urn:btih:"+h))
+	require.NoError(t, db.AddMagnet("other", "magnet:?xt=urn:btih:e3b0c44298fc1c149afbf4c8996fb92427ae41e4"))
+
+	routes, err := db.RoutesOf(h)
+	require.NoError(t, err)
+	require.Equal(t, []string{"films", "shows"}, routes)
+	routes, err = db.RoutesOf("ffff")
+	require.NoError(t, err)
+	require.Empty(t, routes)
+}

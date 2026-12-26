@@ -12,6 +12,8 @@ type LoaderAdder interface {
 
 	RemoveFromHash(r, h string) (bool, error)
 	AddMagnet(r, m string) error
+	// RoutesOf lists the routes a torrent is stored in, by its hex hash.
+	RoutesOf(h string) ([]string, error)
 
 	AddLink(oldpath, newpath string) error
 	RemoveLink(path string) error

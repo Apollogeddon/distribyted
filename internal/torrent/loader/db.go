@@ -142,6 +142,24 @@ func (l *DB) RemoveFromHash(r, h string) (bool, error) {
 	return true, tx.Commit()
 }
 
+func (l *DB) RoutesOf(h string) ([]string, error) {
+	var routes []string
+	err := l.db.View(func(txn *badger.Txn) error {
+		opts := badger.DefaultIteratorOptions
+		opts.PrefetchValues = false
+		it := txn.NewIterator(opts)
+		defer it.Close()
+		prefix := []byte(path.Join(routeRootKey, h) + "/")
+		for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
+			if r := string(it.Item().Key()[len(prefix):]); config.ValidateRouteName(r) == nil {
+				routes = append(routes, r)
+			}
+		}
+		return nil
+	})
+	return routes, err
+}
+
 func (l *DB) ListMagnets() (map[string][]string, error) {
 	tx := l.db.NewTransaction(false)
 	defer tx.Discard()

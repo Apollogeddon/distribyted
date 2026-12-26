@@ -90,7 +90,8 @@ no peers left can start and then stop, and says so. Buttons download the start a
 file, free its cache, or delete it, and look for peers when it has none.
 
 **Details** has the rest: the release name, the pieces, the magnet link to copy, and the links
-that show each file, so you can see what a library would lose before deleting the torrent. It
+that show each file, so you can see what a library would lose before deleting the torrent. One from the configuration file or a
+watched folder can't be deleted here: take it out of there, then restart distribyted. It
 also lists each connected peer's address, client, how it was found, how much of the torrent it
 has, and its speeds, seeders first.
 

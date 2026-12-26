@@ -162,6 +162,18 @@ func (m *MockLoaderAdder) AddMagnet(r, magnet string) error {
 	return nil
 }
 
+func (m *MockLoaderAdder) RoutesOf(h string) ([]string, error) {
+	var routes []string
+	for r, ms := range m.Magnets {
+		for _, magnet := range ms {
+			if strings.Contains(magnet, h) {
+				routes = append(routes, r)
+			}
+		}
+	}
+	return routes, nil
+}
+
 func (m *MockLoaderAdder) ListLinks() (map[string]string, error) {
 	return m.Links, nil
 }
@@ -306,7 +318,7 @@ func TestService_addTorrent_Timeout(t *testing.T) {
 	svc := NewService(nil, &MockLoaderAdder{}, stats, mockC, 1, 1, true, false, nil)
 
 	// This should not return error even if it timeouts
-	err := svc.addMagnet("test", "magnet:?xt=urn:btih:e3b0c44298fc1c149afbf4c8996fb92427ae41e4")
+	err := svc.AddMagnet("test", "magnet:?xt=urn:btih:e3b0c44298fc1c149afbf4c8996fb92427ae41e4")
 	require.NoError(t, err)
 }
 
@@ -542,7 +554,7 @@ func TestService_addTorrent_TimeoutError(t *testing.T) {
 	svc := NewService(nil, &MockLoaderAdder{}, stats, mockC, 1, 1, false, false, nil)
 	defer svc.Close()
 
-	err := svc.addMagnet("test", "magnet:?xt=urn:btih:e3b0c44298fc1c149afbf4c8996fb92427ae41e4")
+	err := svc.AddMagnet("test", "magnet:?xt=urn:btih:e3b0c44298fc1c149afbf4c8996fb92427ae41e4")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "timeout")
 	// the failed torrent doesn't stay in the client fetching metadata forever
