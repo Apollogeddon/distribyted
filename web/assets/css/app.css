@@ -229,6 +229,26 @@ button, input, select { font: inherit; color: inherit; }
 /* the pages that share a place in the sidebar */
 .subnav { display: flex; gap: 0.5rem; }
 
+/* a heading with those links: under it all with room to spare, else straight after the title,
+   so they stay put from page to page */
+.section-header {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem;
+  grid-template-areas: "title action" "about action" "nav nav";
+}
+.section-header h1 { grid-area: title; }
+.section-header > p { grid-area: about; align-self: start; }
+.section-header .subnav { grid-area: nav; margin-top: 1.5rem; }
+.section-header > .btn { grid-area: action; }
+@media (max-width: 1099.98px) {
+  .section-header { grid-template-areas: "title title" "nav nav" "about action"; }
+  .section-header .subnav { margin-top: 0.9rem; }
+  .section-header > p { margin-top: 1rem; }
+  .section-header > .btn { margin-top: 0.75rem; }
+}
+@media (max-width: 599.98px) {
+  .section-header { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "nav" "about" "action"; }
+}
+
 /* ---- Buttons ---- */
 
 .btn {
@@ -291,6 +311,10 @@ button, input, select { font: inherit; color: inherit; }
   padding: 3rem 1.5rem; text-align: center; color: var(--text-2);
 }
 .empty .icon { width: 2.25rem; height: 2.25rem; color: var(--text-3); }
+.empty h2 { font-size: 1.1rem; }
+.empty p { max-width: 34rem; }
+.empty .btn { margin-top: 0.4rem; }
+.empty .btn .icon { width: 1.15rem; height: 1.15rem; color: inherit; }
 .empty-inline { padding: 1.25rem; color: var(--text-2); }
 
 .stack > * + * { margin-top: 1rem; }

@@ -10,6 +10,7 @@ import (
 	"github.com/dustin/go-humanize"
 	"github.com/gin-gonic/gin"
 
+	"github.com/Apollogeddon/distribyted/internal/config"
 	"github.com/Apollogeddon/distribyted/internal/torrent"
 )
 
@@ -42,7 +43,13 @@ type dashboardStats struct {
 	HasCache                          bool
 	Chart                             chartView
 	Playing                           []playingView
+	// Routes are the ones a torrent can be added to.
+	Routes []string
 }
+
+// Empty reports whether there's nothing here yet. Links without torrents are waiting for them
+// to load, so they don't make a new server.
+func (s dashboardStats) Empty() bool { return s.Torrents == 0 && s.Links == 0 && s.Streams == 0 }
 
 type speedSample struct {
 	at       time.Time
@@ -235,19 +242,28 @@ func (s dashboardStats) LinksNote() string {
 	case s.LinksMissing > 0:
 		return fmt.Sprintf("%d missing", s.LinksMissing)
 	}
+	if s.Links == 0 {
+		return "None yet"
+	}
 	return "All in place"
 }
 
 func (s dashboardStats) CacheWidth() string { return fmt.Sprintf("width: %d%%", s.CachePercent) }
 
-var dashboardHandler = func(fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistory, s torrentService, cfs containerFS, waiting func() []string) gin.HandlerFunc {
+var dashboardHandler = func(conf *config.Root, fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistory, s torrentService, cfs containerFS, waiting func() []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		render(c, http.StatusOK, dashboardView(newDashboardStats(fc, ss, h, s, cfs, waiting)))
+		st := newDashboardStats(fc, ss, h, s, cfs, waiting)
+		st.Routes = routeNames(conf, ss)
+		render(c, http.StatusOK, dashboardView(st))
 	}
 }
 
-var dashboardStatsHandler = func(fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistory, s torrentService, cfs containerFS, waiting func() []string) gin.HandlerFunc {
+var dashboardStatsHandler = func(conf *config.Root, fc *torrent.PieceCache, ss *torrent.Stats, h *speedHistory, s torrentService, cfs containerFS, waiting func() []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		render(c, http.StatusOK, dashboardStatsView(newDashboardStats(fc, ss, h, s, cfs, waiting)))
+		st := newDashboardStats(fc, ss, h, s, cfs, waiting)
+		if st.Empty() {
+			st.Routes = routeNames(conf, ss)
+		}
+		render(c, http.StatusOK, dashboardStatsView(st))
 	}
 }

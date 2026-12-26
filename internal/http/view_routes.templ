@@ -4,13 +4,11 @@ import "fmt"
 
 templ routesView(p routesPage) {
 	@page("Library", "routes") {
-		@pageHeader("Library", p.Summary()) {
-			<button type="button" class="btn btn-primary" data-open-dialog="add-magnet">
-				@icon("plus")
-				Add magnet
-			</button>
+		@sectionHeader("Library", "routes", p.Summary()) {
+			if len(p.Names) > 0 {
+				@addMagnetButton()
+			}
 		}
-		@subnav("routes")
 		<form class="filters" role="search" hx-get="/routes/table" hx-target="#routes" hx-swap="outerHTML" hx-trigger="input delay:300ms, change, submit" hx-sync="this:replace">
 			<input type="hidden" name="push" value="1"/>
 			<label class="sr-only" for="routes-q">Search torrents</label>
@@ -23,11 +21,30 @@ templ routesView(p routesPage) {
 			</select>
 		</form>
 		@routesTable(p)
+		@addMagnetDialog(p.Names)
+	}
+}
+
+templ addMagnetButton() {
+	<button type="button" class="btn btn-primary" data-open-dialog="add-magnet">
+		@icon("plus")
+		Add magnet
+	</button>
+}
+
+// addMagnetDialog is what addMagnetButton opens. Without a route there's nowhere to add to.
+templ addMagnetDialog(routes []string) {
+	if len(routes) > 0 {
 		<dialog id="add-magnet" aria-labelledby="add-magnet-title">
 			@dialogHead("add-magnet-title", "Add a magnet")
-			@magnetFormView(p.Form())
+			@magnetFormView(addMagnetForm{Names: routes})
 		</dialog>
 	}
+}
+
+// addRouteHint says how to add the first route, which only the configuration file can.
+templ addRouteHint() {
+	No routes yet. Add one, such as <code>- name: films</code>, under <code>routes</code> in the configuration file, then restart distribyted.
 }
 
 // routesTable is the part of the torrents page that refreshes. It waits while a dialog is open,
@@ -87,7 +104,7 @@ templ routesTable(p routesPage) {
 			}
 		} else if len(p.Routes) == 0 {
 			@emptyState("folders") {
-				No routes yet. Add one to the <code>routes</code> section of the configuration file.
+				@addRouteHint()
 			}
 		}
 	</section>

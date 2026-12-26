@@ -1,6 +1,7 @@
 package http
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -41,7 +42,10 @@ func TestDashboard_NowPlaying(t *testing.T) {
 	old := activeReads
 	t.Cleanup(func() { activeReads = old })
 	activeReads = func() []dfs.ReadActivity { return nil }
-	r := filesRouter(t, newTree(t), nil)
+	ss := dtorrent.NewStats()
+	ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune"})
+	r, err := NewHandler(nil, ss, nil, nil, nil, nil, "", routesConf("films"), "", nil)
+	require.NoError(t, err)
 	require.Contains(t, get(r, "/").Body.String(), "Nothing is being read.")
 
 	activeReads = func() []dfs.ReadActivity {
@@ -122,7 +126,39 @@ func TestDashboard_StatusLine(t *testing.T) {
 	require.Equal(t, 1, st.Torrents)
 	require.Zero(t, st.ShortOfPeers, "a torrent still connecting isn't short of seeders yet")
 
-	require.Equal(t, "All in place", dashboardStats{}.LinksNote())
+	require.Equal(t, "None yet", dashboardStats{}.LinksNote())
+	require.Equal(t, "All in place", dashboardStats{Links: 3}.LinksNote())
 	require.Equal(t, "1 waiting, 2 missing", dashboardStats{LinksWaiting: 1, LinksMissing: 2}.LinksNote())
 	require.Equal(t, "2 missing", dashboardStats{LinksMissing: 2}.LinksNote())
+}
+
+// A new server's dashboard helps add the first torrent rather than calling nothing well.
+func TestDashboard_Empty(t *testing.T) {
+	page := func(ss *dtorrent.Stats, s torrentService, routes ...string) string {
+		r, err := NewHandler(nil, ss, s, nil, nil, nil, "", routesConf(routes...), "", nil)
+		require.NoError(t, err)
+		body := get(r, "/").Body.String()
+		require.Equal(t, strings.Contains(body, "Add your first"), strings.Contains(get(r, "/dashboard/stats").Body.String(), "Add your first"), "a refresh agrees with the page")
+		return body
+	}
+
+	body := page(dtorrent.NewStats(), nil, "films")
+	require.Contains(t, body, "Add your first torrent")
+	require.Contains(t, body, `data-open-dialog="add-magnet"`)
+	require.Contains(t, body, `<dialog id="add-magnet"`)
+	require.Contains(t, body, `<option value="films"`)
+	require.NotContains(t, body, "All well seeded")
+	require.NotContains(t, body, "All in place")
+
+	body = page(dtorrent.NewStats(), nil)
+	require.Contains(t, body, "Add your first route")
+	require.Contains(t, body, "configuration file")
+	require.NotContains(t, body, "add-magnet", "there's no route to add one to")
+
+	ss := dtorrent.NewStats()
+	ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune"})
+	require.NotContains(t, page(ss, nil, "films"), "Add your first")
+
+	// torrents still loading after a restart have their links to show for it
+	require.False(t, dashboardStats{Links: 2}.Empty())
 }

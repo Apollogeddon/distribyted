@@ -45,6 +45,9 @@ templ cacheList(p cachePage) {
 											{ t.Name }
 										}
 									</p>
+									if t.Release != "" {
+										<p class="torrent-meta release">{ t.Release }</p>
+									}
 									<div class="meter" aria-hidden="true"><span style={ t.Width() }></span></div>
 									<p class="cached-meta">
 										<span>{ t.Size } · { t.Percent }% of the cache</span>

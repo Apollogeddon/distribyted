@@ -24,6 +24,9 @@ trend, how many streams are playing, how many torrents are short of seeders, how
 are waiting or missing, and how full the piece cache is. Each of the last three opens the
 page with the detail.
 
+On a new server, with no torrents yet, it offers to add the first one. Without a route to
+add it to, it says how to make one in the configuration file, as the Library does.
+
 **Now playing** lists the files being read, as a player streams them. Each has a rail like
 a player's: what has played, in the text colour; what's cached ahead of it, in cyan; and,
 under it, which parts of the whole file are cached. For a video or audio file (MKV, WebM,
@@ -47,7 +50,7 @@ Torrents are listed by route, each a folder of torrents in every mount. A torren
 the name your links file it under, such as "Sintel (2010)", with the release's own name
 beneath. One with no links, or whose links are filed under different names, keeps its release
 name. Each row shows the torrent's health, how many of its pieces are here, and its peers.
-**Add magnet** adds a torrent to a route, and the bin button removes one.
+**Add magnet** adds a torrent to a route, once there is one, and the bin button removes one.
 
 **Needs you**, at the top, lists up to three torrents with no peers, the newest first, and
 links to the rest. Only what's cached of them will play. **Look for peers** tries the peers a
@@ -114,8 +117,8 @@ isn't waiting for anything is marked **Missing**. The line above the list counts
 
 ## Cache
 
-What the piece cache (`global_cache_size`) holds, torrent by torrent: how much of it each
-has, and when it was last read. The pieces read longest ago are evicted first as the cache
+What the piece cache (`global_cache_size`) holds, torrent by torrent, under the same names as
+the Library: how much of it each has, and when it was last read. The pieces read longest ago are evicted first as the cache
 fills, so a film that played yesterday may need downloading again today. **Free** removes a
 torrent's pieces now; they download again when it's next played.
 

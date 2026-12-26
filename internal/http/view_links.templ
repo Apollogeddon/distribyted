@@ -7,13 +7,12 @@ import (
 
 templ linksView(p linksPage) {
 	@page("Links", "links") {
-		@pageHeader("Library", "A link shows a file at a second path, such as a film filed the way your library names it.") {
+		@sectionHeader("Library", "links", "A link shows a file at a second path, such as a film filed the way your library names it.") {
 			<button type="button" class="btn btn-primary" data-open-dialog="add-link">
 				@icon("plus")
 				Add link
 			</button>
 		}
-		@subnav("links")
 		<form class="filters" role="search" hx-get="/links/list" hx-target="#links" hx-swap="outerHTML" hx-trigger="input delay:300ms, change, submit" hx-sync="this:replace">
 			<input type="hidden" name="push" value="1"/>
 			<label class="sr-only" for="links-q">Search links</label>

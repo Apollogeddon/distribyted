@@ -57,6 +57,17 @@ func TestRoutesPage(t *testing.T) {
 	require.True(t, strings.HasPrefix(strings.TrimSpace(w.Body.String()), `<section id="routes"`))
 }
 
+// Without a route there's nothing to add a magnet to, so the page says how to make one instead.
+func TestRoutesPage_NoRoutes(t *testing.T) {
+	r, err := NewHandler(nil, dtorrent.NewStats(), nil, nil, nil, nil, "", routesConf(), "", nil)
+	require.NoError(t, err)
+	body := get(r, "/routes").Body.String()
+	require.Contains(t, body, "No routes yet")
+	require.Contains(t, body, "configuration file")
+	require.NotContains(t, body, "add-magnet")
+	require.NotContains(t, body, "Add magnet")
+}
+
 func TestRoutesAdd(t *testing.T) {
 	var added []string
 	svc := &mockTorrentService{addMagnetFunc: func(r, m string) error {

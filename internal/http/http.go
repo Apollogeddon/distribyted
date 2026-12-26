@@ -7,6 +7,7 @@ import (
 	"net/http/pprof"
 	"path"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -111,8 +112,8 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 
 	pages := r.Group("", browserAuth)
 	{
-		pages.Any("/", dashboardHandler(fc, ss, history, s, lfs, o.waitingLinks))
-		pages.GET("/dashboard/stats", dashboardStatsHandler(fc, ss, history, s, lfs, o.waitingLinks))
+		pages.Any("/", dashboardHandler(conf, fc, ss, history, s, lfs, o.waitingLinks))
+		pages.GET("/dashboard/stats", dashboardStatsHandler(conf, fc, ss, history, s, lfs, o.waitingLinks))
 		pages.GET("/routes", routesHandler(conf, ss, s))
 		pages.GET("/routes/table", routesTableHandler(conf, ss, s))
 		pages.POST("/routes/torrents", routesAddHandler(conf, ss, s))
@@ -122,9 +123,9 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		pages.POST("/routes/:route/torrents/:hash/prepare", torrentPrepareHandler(ss, lfs))
 		pages.POST("/routes/:route/torrents/:hash/peers", findPeersHandler(s))
 		pages.GET("/banner", bannerHandler(time.Now(), o.waitingLinks))
-		pages.GET("/cache", cachePageHandler(fc, ss))
-		pages.GET("/cache/list", cacheListHandler(fc, ss))
-		pages.DELETE("/cache/torrents/:hash", cacheFreeHandler(fc, ss))
+		pages.GET("/cache", cachePageHandler(fc, ss, s))
+		pages.GET("/cache/list", cacheListHandler(fc, ss, s))
+		pages.DELETE("/cache/torrents/:hash", cacheFreeHandler(fc, ss, s))
 		pages.GET("/logs", logsHandler(logPath))
 		pages.GET("/logs/list", logsListHandler(logPath))
 		pages.GET("/servers", serversHandler(tss))
@@ -201,7 +202,28 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		qbit.POST("/torrents/delete", qBitTorrentsDeleteHandler(s))
 	}
 
+	r.NoRoute(notFoundHandler(ac, st))
+
 	return r, nil
+}
+
+// notFoundHandler shows a signed-in browser the way back from an address no page has. Everyone
+// else keeps the plain 404: signed out it would say more than before, and an API client, an
+// asset or a part of a page htmx asks for has no use for a page.
+func notFoundHandler(ac authConfig, st *sessionStore) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p := c.Request.URL.Path
+		switch {
+		case c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead,
+			p == "/api" || strings.HasPrefix(p, "/api/"),
+			strings.HasPrefix(p, "/assets/"), strings.HasPrefix(p, "/debug/"),
+			c.GetHeader("HX-Request") == "true",
+			!strings.Contains(c.GetHeader("Accept"), "text/html"),
+			!sessionValid(c, ac, st):
+			return // gin answers with its own
+		}
+		render(c, http.StatusNotFound, notFoundView())
+	}
 }
 
 func Logger() gin.HandlerFunc {

@@ -4,8 +4,7 @@ import "fmt"
 
 templ serversView(p serversPage) {
 	@page("Shared folders", "servers") {
-		@pageHeader("System", "Folders on this machine shared as torrents. Each one's magnet link follows its contents.")
-		@subnav("servers")
+		@sectionHeader("System", "servers", "Folders on this machine shared as torrents. Each one's magnet link follows its contents.")
 		@serversList(p)
 	}
 }
@@ -60,8 +59,7 @@ templ serversList(p serversPage) {
 
 templ logsView(p logsPage) {
 	@page("Log", "logs") {
-		@pageHeader("System", "The newest log entries first. New ones appear as they're written.")
-		@subnav("logs")
+		@sectionHeader("System", "logs", "The newest log entries first. New ones appear as they're written.")
 		<form class="filters" role="search" hx-get="/logs/list" hx-include="#logs-level" hx-target="#logs" hx-swap="outerHTML" hx-trigger="input delay:300ms, submit" hx-sync="this:replace">
 			<input type="hidden" name="push" value="1"/>
 			<label class="sr-only" for="logs-q">Search the log</label>

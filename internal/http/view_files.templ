@@ -4,8 +4,7 @@ import "fmt"
 
 templ filesView(p filesPage) {
 	@page("Files", "files") {
-		@pageHeader("Library", "Everything the mounts show: each route's torrents, and the folders and links you add.")
-		@subnav("files")
+		@sectionHeader("Library", "files", "Everything the mounts show: each route's torrents, and the folders and links you add.")
 		@filesList(p)
 		<dialog id="file-dialog" aria-labelledby="file-dialog-title">
 			<div id="file-dialog-body"></div>

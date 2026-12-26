@@ -154,6 +154,11 @@ func newRoutesPage(conf *config.Root, ss *torrent.Stats) routesPage {
 	return newRoutesPageFor(conf, ss, nil, "", "")
 }
 
+// routeNames are the routes a torrent can be added to.
+func routeNames(conf *config.Root, ss *torrent.Stats) []string {
+	return newRoutesPage(conf, ss).Names
+}
+
 // newRoutesPageFor lists the torrents whose name holds every word of query, ignoring case,
 // in the order sortBy names (routesSorts). titles are the names the library has for them
 // (torrentTitles).
@@ -273,11 +278,6 @@ func sortTorrents(ts []torrentView, by string) {
 	})
 }
 
-// Form is the empty add-magnet form the page starts with.
-func (p routesPage) Form() addMagnetForm {
-	return addMagnetForm{Names: p.Names}
-}
-
 func newTorrentView(route string, ts *torrent.TorrentStats) torrentView {
 	tv := torrentView{
 		DeleteURL: torrentHref(route, ts.Hash),
@@ -395,7 +395,7 @@ type addMagnetForm struct {
 var routesAddHandler = func(conf *config.Root, ss *torrent.Stats, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		form := addMagnetForm{
-			Names:  newRoutesPage(conf, ss).Names,
+			Names:  routeNames(conf, ss),
 			Route:  c.PostForm("route"),
 			Magnet: strings.TrimSpace(c.PostForm("magnet")),
 		}

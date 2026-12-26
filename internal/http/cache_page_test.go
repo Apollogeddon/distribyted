@@ -74,6 +74,30 @@ func TestCachePage(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, w.Code)
 }
 
+// A torrent goes by its library title here too, with the release under it.
+func TestCachePage_LibraryTitles(t *testing.T) {
+	fc, err := dtorrent.NewFileCache(t.TempDir())
+	require.NoError(t, err)
+	fc.SetCapacity(4 << 20)
+	ss := dtorrent.NewStats()
+	ss.Add("radarr", newInfoTorrent(duneHash, "Dune.2021.1080p", 0x10))
+	cacheFile(t, fc, 0x10, 1<<20)
+	s := &mockTorrentService{listLinksFunc: func() (map[string]string, error) {
+		return map[string]string{"/films/Dune (2021)/Dune.mkv": "/radarr/Dune.2021.1080p/dune.mkv"}, nil
+	}}
+
+	r, err := NewHandler(dtorrent.NewPieceCache(fc), ss, s, nil, nil, nil, "", routesConf("radarr"), "", nil)
+	require.NoError(t, err)
+	body := get(r, "/cache/list").Body.String()
+	require.Contains(t, body, `>Dune (2021)</a>`)
+	require.Contains(t, body, `release">Dune.2021.1080p</p>`)
+	require.Contains(t, body, "“Dune (2021)” has in the cache?")
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/cache/torrents/"+duneHash, nil))
+	require.Contains(t, w.Header().Get("HX-Trigger"), "Dune (2021)")
+}
+
 // The Cache page says what was downloaded and why, how quickly opens got their first byte,
 // and how much is kept for files' starts.
 func TestCachePage_DownloadsAndProtected(t *testing.T) {
@@ -92,7 +116,7 @@ func TestCachePage_DownloadsAndProtected(t *testing.T) {
 	}
 	require.Contains(t, body, "0 B of 10 MiB is kept for files&#39; first and last megabytes")
 
-	page := newCachePage(pc, nil, time.Now())
+	page := newCachePage(pc, nil, nil, time.Now())
 	var read downloadRow
 	for _, row := range page.Downloads.Rows {
 		if row.Reason == "Read" {
