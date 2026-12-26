@@ -1,5 +1,7 @@
 package loader
 
+import "time"
+
 type Loader interface {
 	ListMagnets() (map[string][]string, error)
 	ListTorrentPaths() (map[string][]string, error)
@@ -10,6 +12,8 @@ type LoaderAdder interface {
 
 	RemoveFromHash(r, h string) (bool, error)
 	AddMagnet(r, m string) error
+	// RoutesOf lists the routes a torrent is stored in, by its hex hash.
+	RoutesOf(h string) ([]string, error)
 
 	AddLink(oldpath, newpath string) error
 	RemoveLink(path string) error
@@ -35,6 +39,12 @@ type LoaderAdder interface {
 	SaveUnlisted(hash string, paths []string) error
 	LoadUnlisted(hash string) ([]string, error)
 	ForgetUnlisted(hash string) error
+
+	// SaveAdded keeps when a torrent was added, which nothing else remembers over a restart.
+	// ListAdded returns them all by hash, and ForgetAdded drops one.
+	SaveAdded(hash string, at time.Time) error
+	ListAdded() (map[string]time.Time, error)
+	ForgetAdded(hash string) error
 
 	// SavedHashes lists the torrents something is saved for, so that what's kept for a
 	// torrent no longer loaded from anywhere can be forgotten.

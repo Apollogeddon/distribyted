@@ -474,7 +474,11 @@ func load(configPath string, o overrides) error {
 	// scanning the mount once it's ready doesn't find them missing
 	ready := func() bool { return (mh == nil || mh.Mounted()) && restorer.Ready() }
 
-	err = http.New(sl.fc, ss, ts, ch, servers, httpfs, logFilename, conf, fusePath, cfs, http.WithReadiness(ready), http.WithWaitingLinks(restorer.Waiting))
+	opts := []http.HandlerOption{http.WithReadiness(ready), http.WithWaitingLinks(restorer.Waiting), http.WithLoading(ts.Loading)}
+	if mh != nil {
+		opts = append(opts, http.WithMount(mh.Mounted))
+	}
+	err = http.New(sl.fc, ss, ts, ch, servers, httpfs, logFilename, conf, fusePath, cfs, opts...)
 	if err != nil {
 		log.Error().Err(err).Msg("error initializing HTTP server")
 	}

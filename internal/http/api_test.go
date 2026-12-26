@@ -843,6 +843,41 @@ func TestQBitTorrentsDeleteHandler(t *testing.T) {
 	assert.Equal(t, "Ok.", w.Body.String())
 }
 
+// Like qBittorrent, deleting skips the hashes that aren't here and answers 200. A torrent that
+// can't be removed is still an error, once the others have been.
+func TestQBitTorrentsDeleteHandler_MissingAndFailing(t *testing.T) {
+	gone := fmt.Errorf("%w: gone", dtorrent.ErrTorrentNotFound)
+	for _, c := range []struct {
+		hashes  string
+		status  int
+		removed []string
+	}{
+		{hashes: "gone", status: http.StatusOK},
+		{hashes: "gone|a|gone|B", status: http.StatusOK, removed: []string{"a", "b"}},
+		{hashes: "a|broken|gone|b", status: http.StatusInternalServerError, removed: []string{"a", "b"}},
+		{hashes: "", status: http.StatusOK},
+		{hashes: "all", status: http.StatusInternalServerError}, // not supported, so not claimed
+	} {
+		var removed []string
+		s := &mockTorrentService{removeFromHashOnlyFunc: func(h string) error {
+			switch h {
+			case "gone", "all":
+				return gone
+			case "broken":
+				return errors.New("disk full")
+			}
+			removed = append(removed, h)
+			return nil
+		}}
+		r, err := NewHandler(nil, nil, s, nil, nil, nil, "", routesConf(), "", nil)
+		require.NoError(t, err)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, postForm("/api/v2/torrents/delete", url.Values{"hashes": {c.hashes}}))
+		require.Equal(t, c.status, w.Code, c.hashes)
+		require.Equal(t, c.removed, removed, c.hashes)
+	}
+}
+
 func TestApiAddTorrentHandlerError(t *testing.T) {
 	mockSvc := &mockTorrentService{
 		addMagnetFunc: func(r, m string) error {

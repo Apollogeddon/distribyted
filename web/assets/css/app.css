@@ -412,8 +412,9 @@ dialog p { overflow-wrap: anywhere; color: var(--text-2); }
 .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--data); }
 .meter-ok > span { background: var(--data); }
 
-.legend { display: flex; gap: 1rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; color: var(--text-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; color: var(--text-2); }
 .legend li { display: flex; align-items: center; gap: 0.4rem; }
+.legend strong { min-width: 5rem; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .swatch { width: 0.9rem; height: 3px; border-radius: 2px; }
 .swatch.down { background: var(--chart-down); }
 .swatch.up { background: var(--chart-up); }
@@ -676,7 +677,7 @@ dialog:has(.combo) { overflow: visible; }
 .row-facts strong { color: var(--text); font-weight: 600; }
 
 /* something that needs a person: its name, what's wrong and the one thing to do */
-.needs { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.needs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
 .needs-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: 0.75rem 1.5rem; }
 .need {
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
@@ -691,13 +692,29 @@ dialog:has(.combo) { overflow: visible; }
 .need .btn { flex: none; }
 
 /* everything in numbers, on one strip */
-.figures { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem 1.5rem; padding: 1.1rem 0; border: solid var(--border); border-width: 1px 0; }
+.figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 1.5rem; padding: 1.1rem 0; border: solid var(--border); border-width: 1px 0; }
 .figure { display: block; min-width: 0; color: var(--text); }
 a.figure:hover { text-decoration: none; }
 a.figure:hover .figure-label { color: var(--accent-text); text-decoration: underline; }
 .figure-label { color: var(--text-2); font-size: 0.875rem; }
 .figure-value { font-size: 1.35rem; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .figure-note { color: var(--text-2); font-size: 0.8125rem; }
+
+/* whether it's working, in one line, and where to go when something isn't */
+.state { display: flex; align-items: flex-start; gap: 0.6rem; font-size: 1.0625rem; font-weight: 600; }
+.state .icon { flex: none; width: 1.35rem; height: 1.35rem; margin-top: 0.1rem; }
+.state p { min-width: 0; overflow-wrap: anywhere; }
+.state a { white-space: nowrap; }
+.state-ok .icon { color: var(--ok); }
+.state-wait .icon { color: var(--idle); }
+.state-warn .icon { color: var(--warn); }
+.state-error .icon { color: var(--danger); }
+.sections > .state + * { margin-top: 1.5rem; }
+
+/* the torrents added last */
+.recent { display: grid; gap: 0.8rem; margin: 0; padding: 0; list-style: none; }
+.recent a { font-weight: 600; overflow-wrap: anywhere; color: var(--text); }
+.recent .row-facts { margin-top: 0.1rem; }
 
 /* a stream: its rail shows what has played, then what's cached ahead, then the rest */
 .streams { display: grid; gap: 1.75rem; margin: 0; padding: 0; list-style: none; }
@@ -718,10 +735,7 @@ a.figure:hover .figure-label { color: var(--accent-text); text-decoration: under
 .chart-line.up { stroke-dasharray: 4 3; stroke-width: 1.75; }
 
 @media (max-width: 599.98px) {
-  /* the two speeds, then what's here in threes */
-  .figures { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem; }
-  .figure { grid-column: span 2; }
-  .figure:nth-child(-n + 2) { grid-column: span 3; }
+  .figures { gap: 1rem; }
   .stream-name { font-size: 1.35rem; }
   /* level filters on one row */
   nav.filters { flex-wrap: nowrap; gap: 0.35rem; }

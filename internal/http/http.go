@@ -70,8 +70,6 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		c.FileFromFS(c.Request.URL.Path, http.FS(web.Assets))
 	})
 
-	history := &speedHistory{}
-
 	ac := newAuthConfig(conf.HTTPGlobal)
 	st := newSessionStore(sessionTTL)
 	ll := auth.NewLimiter()
@@ -112,8 +110,9 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 
 	pages := r.Group("", browserAuth)
 	{
-		pages.Any("/", dashboardHandler(conf, fc, ss, history, s, lfs, o.waitingLinks))
-		pages.GET("/dashboard/stats", dashboardStatsHandler(conf, fc, ss, history, s, lfs, o.waitingLinks))
+		dash := &dashboard{conf: conf, fc: fc, ss: ss, svc: s, cfs: lfs, fusePath: fusePath, opts: o, started: time.Now()}
+		pages.Any("/", dashboardHandler(dash))
+		pages.GET("/dashboard/stats", dashboardStatsHandler(dash))
 		pages.GET("/routes", routesHandler(conf, ss, s))
 		pages.GET("/routes/table", routesTableHandler(conf, ss, s))
 		pages.POST("/routes/torrents", routesAddHandler(conf, ss, s))

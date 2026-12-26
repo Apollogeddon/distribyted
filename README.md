@@ -33,7 +33,7 @@ distribyted gives you access to terabytes of data instantly using minimal local 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/static/images/screenshots/dashboard-dark.png">
-  <img alt="The distribyted dashboard: download and upload speed, cache use and a speed chart" src="docs/static/images/screenshots/dashboard-light.png">
+  <img alt="The distribyted dashboard: whether it's working, what's playing, what needs a look, cache use and speed" src="docs/static/images/screenshots/dashboard-light.png">
 </picture>
 
 <details>

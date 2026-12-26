@@ -26,6 +26,7 @@ const (
 	infoRootKey     = "/info"
 	peersRootKey    = "/peers"
 	unlistedRootKey = "/unlisted"
+	addedRootKey    = "/added"
 )
 
 type DB struct {
@@ -139,6 +140,24 @@ func (l *DB) RemoveFromHash(r, h string) (bool, error) {
 	}
 
 	return true, tx.Commit()
+}
+
+func (l *DB) RoutesOf(h string) ([]string, error) {
+	var routes []string
+	err := l.db.View(func(txn *badger.Txn) error {
+		opts := badger.DefaultIteratorOptions
+		opts.PrefetchValues = false
+		it := txn.NewIterator(opts)
+		defer it.Close()
+		prefix := []byte(path.Join(routeRootKey, h) + "/")
+		for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
+			if r := string(it.Item().Key()[len(prefix):]); config.ValidateRouteName(r) == nil {
+				routes = append(routes, r)
+			}
+		}
+		return nil
+	})
+	return routes, err
 }
 
 func (l *DB) ListMagnets() (map[string][]string, error) {
@@ -356,6 +375,52 @@ func (l *DB) ForgetUnlisted(hash string) error {
 	return l.db.Sync()
 }
 
+func (l *DB) SaveAdded(hash string, at time.Time) error {
+	err := l.db.Update(func(txn *badger.Txn) error {
+		return txn.Set([]byte(path.Join(addedRootKey, hash)), []byte(at.UTC().Format(time.RFC3339)))
+	})
+	if err != nil {
+		return err
+	}
+	return l.db.Sync()
+}
+
+func (l *DB) ListAdded() (map[string]time.Time, error) {
+	out := map[string]time.Time{}
+	err := l.db.View(func(txn *badger.Txn) error {
+		it := txn.NewIterator(badger.DefaultIteratorOptions)
+		defer it.Close()
+		prefix := []byte(addedRootKey + "/")
+		for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
+			h := string(it.Item().Key()[len(prefix):])
+			err := it.Item().Value(func(v []byte) error {
+				at, err := time.Parse(time.RFC3339, string(v))
+				if err != nil {
+					l.log.Warn().Err(err).Str(dlog.KeyHash, h).Msg("skipping when a torrent was added")
+					return nil
+				}
+				out[h] = at
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (l *DB) ForgetAdded(hash string) error {
+	err := l.db.Update(func(txn *badger.Txn) error {
+		return txn.Delete([]byte(path.Join(addedRootKey, hash)))
+	})
+	if err != nil {
+		return err
+	}
+	return l.db.Sync()
+}
+
 func (l *DB) SavedHashes() ([]string, error) {
 	var hashes []string
 	err := l.db.View(func(txn *badger.Txn) error {
@@ -363,7 +428,7 @@ func (l *DB) SavedHashes() ([]string, error) {
 		opts.PrefetchValues = false
 		it := txn.NewIterator(opts)
 		defer it.Close()
-		for _, root := range []string{infoRootKey, peersRootKey, unlistedRootKey} {
+		for _, root := range []string{infoRootKey, peersRootKey, unlistedRootKey, addedRootKey} {
 			prefix := []byte(root + "/")
 			for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 				h := string(it.Item().Key()[len(prefix):])
