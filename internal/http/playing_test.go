@@ -111,7 +111,7 @@ func TestDashboardVerdict(t *testing.T) {
 	require.Equal(t, "12 streams playing.", verdict(12))
 }
 
-// The status line counts the torrents and links, and names the first stream in trouble.
+// The status line names the first stream in trouble.
 func TestDashboard_StatusLine(t *testing.T) {
 	old := activeReads
 	t.Cleanup(func() { activeReads = old })
@@ -120,16 +120,11 @@ func TestDashboard_StatusLine(t *testing.T) {
 	}
 	ss := dtorrent.NewStats()
 	ss.Add("radarr", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune"})
-	st := newDashboardStats(nil, ss, nil, nil, nil, nil)
-	require.Equal(t, "One stream playing.", st.Verdict)
-	require.Equal(t, "heat.mkv is waiting for data.", st.Problem)
+	st := (&dashboard{ss: ss}).stats(time.Now(), true)
+	require.Equal(t, stateView{Level: "warn", Text: "heat.mkv is waiting for data."}, st.State)
 	require.Equal(t, 1, st.Torrents)
-	require.Zero(t, st.ShortOfPeers, "a torrent still connecting isn't short of seeders yet")
-
-	require.Equal(t, "None yet", dashboardStats{}.LinksNote())
-	require.Equal(t, "All in place", dashboardStats{Links: 3}.LinksNote())
-	require.Equal(t, "1 waiting, 2 missing", dashboardStats{LinksWaiting: 1, LinksMissing: 2}.LinksNote())
-	require.Equal(t, "2 missing", dashboardStats{LinksMissing: 2}.LinksNote())
+	require.Zero(t, st.StuckTotal, "a torrent still connecting isn't short of peers yet")
+	require.Empty(t, st.Needs, "Now playing names the stream")
 }
 
 // What needs someone is named, with its one action. Torrents with no peers show the newest few.
@@ -140,7 +135,8 @@ func TestDashboard_Needs(t *testing.T) {
 	}}
 	cfs, err := dfs.NewContainerFs(map[string]dfs.Filesystem{"/films": dfs.NewMemory()})
 	require.NoError(t, err)
-	st := newDashboardStats(nil, dtorrent.NewStats(), nil, broken, cfs, nil)
+	st := (&dashboard{ss: dtorrent.NewStats(), svc: broken, cfs: cfs}).stats(time.Now(), true)
+	require.Equal(t, "Working, but 1 link has lost its file, and one other thing needs a look.", st.State.Text)
 	body := renderToString(t, needsYou(st))
 	require.Contains(t, body, "1 link")
 	require.Contains(t, body, `href="/links?show=attention"`)
@@ -174,8 +170,8 @@ func TestDashboard_Empty(t *testing.T) {
 	require.Contains(t, body, `data-open-dialog="add-magnet"`)
 	require.Contains(t, body, `<dialog id="add-magnet"`)
 	require.Contains(t, body, `<option value="films"`)
-	require.NotContains(t, body, "All well seeded")
-	require.NotContains(t, body, "All in place")
+	require.NotContains(t, body, "Working normally", "there's nothing to work yet")
+	require.NotContains(t, body, "Recently added")
 
 	body = page(dtorrent.NewStats(), nil)
 	require.Contains(t, body, "Add your first route")
@@ -188,4 +184,5 @@ func TestDashboard_Empty(t *testing.T) {
 
 	// torrents still loading after a restart have their links to show for it
 	require.False(t, dashboardStats{Links: 2}.Empty())
+	require.False(t, dashboardStats{Loading: 2}.Empty())
 }

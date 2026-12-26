@@ -130,6 +130,9 @@ type Service struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	loadWg sync.WaitGroup
+	// loading counts what Load started, and loadFailed holds the hashes it couldn't add
+	loading    LoadProgress
+	loadFailed map[string]bool
 
 	lastHealth map[string]healthState
 	timings    *Timings
@@ -137,6 +140,13 @@ type Service struct {
 	peersOffered map[string]time.Time
 	// dhtSearches are the torrents FindPeers is searching the DHT for
 	dhtSearches map[string]bool
+}
+
+// LoadProgress is how far the torrents added at a start have got.
+type LoadProgress struct {
+	Total   int
+	Pending int // still loading, most waiting for a peer to send their metadata
+	Failed  int // not loaded, and not tried again until the next start
 }
 
 type healthState struct {
@@ -165,6 +175,7 @@ func NewService(loaders []loader.Loader, db loader.LoaderAdder, stats *Stats, c 
 		timings:                tm,
 		peersOffered:           make(map[string]time.Time),
 		dhtSearches:            make(map[string]bool),
+		loadFailed:             make(map[string]bool),
 	}
 
 	// both loops read stats, which some callers, tests among them, don't give
@@ -260,6 +271,13 @@ func (s *Service) Load() (map[string]fs.Filesystem, error) {
 	s.log.Info().Msg("adding torrents from configuration")
 	// every torrent loaded, by hash, to forget what's saved for any other
 	loaded := make(map[string]bool)
+	added, err := s.db.ListAdded()
+	if err != nil {
+		s.log.Warn().Err(err).Msg("reading when torrents were added")
+	}
+	for h, at := range added {
+		s.s.SetAdded(h, at)
+	}
 	allKnown := true
 	for _, loader := range s.loaders {
 		known, err := s.load(loader, loaded)
@@ -313,18 +331,21 @@ func (s *Service) load(l loader.Loader, loaded map[string]bool) (bool, error) {
 		s.log.Debug().Str("route", r).Int("magnets", len(ms)).Msg("loading magnets for route")
 		s.addRoute(r)
 		for _, m := range ms {
+			hash := m
 			if spec, err := metainfo.ParseMagnetUri(m); err == nil {
-				loaded[spec.InfoHash.HexString()] = true
+				hash = spec.InfoHash.HexString()
+				loaded[hash] = true
 			} else {
 				known = false
 			}
 			// Run in background to avoid blocking Load()
-			s.loadWg.Add(1)
+			s.startLoad()
 			go func(r, m string) {
-				defer s.loadWg.Done()
-				if err := s.addMagnet(r, m); err != nil {
+				err := s.addMagnet(r, m)
+				if err != nil {
 					s.log.Error().Err(err).Str("route", r).Msg("error loading magnet in background")
 				}
+				s.endLoad(hash, err)
 			}(r, m)
 		}
 	}
@@ -336,17 +357,20 @@ func (s *Service) load(l loader.Loader, loaded map[string]bool) (bool, error) {
 	for r, ms := range list {
 		s.addRoute(r)
 		for _, p := range ms {
+			hash := p
 			if mi, err := metainfo.LoadFromFile(p); err == nil {
-				loaded[mi.HashInfoBytes().HexString()] = true
+				hash = mi.HashInfoBytes().HexString()
+				loaded[hash] = true
 			} else {
 				known = false
 			}
-			s.loadWg.Add(1)
+			s.startLoad()
 			go func(r, p string) {
-				defer s.loadWg.Done()
-				if err := s.addTorrentPath(r, p); err != nil {
+				err := s.addTorrentPath(r, p)
+				if err != nil {
 					s.log.Error().Err(err).Str("route", r).Msg("error loading torrent path in background")
 				}
+				s.endLoad(hash, err)
 			}(r, p)
 		}
 	}
@@ -354,16 +378,70 @@ func (s *Service) load(l loader.Loader, loaded map[string]bool) (bool, error) {
 	return known, nil
 }
 
+func (s *Service) startLoad() {
+	s.loadWg.Add(1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loading.Total++
+	s.loading.Pending++
+}
+
+func (s *Service) endLoad(hash string, err error) {
+	defer s.loadWg.Done()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loading.Pending--
+	if err != nil {
+		s.loadFailed[hash] = true
+	}
+}
+
+// Loading is how the torrents Load started adding are doing.
+func (s *Service) Loading() LoadProgress {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.loading
+	p.Failed = len(s.loadFailed)
+	return p
+}
+
+// recordAdded keeps when a torrent was added. One already here keeps its time, or its lack of
+// one: apps add again what they already have.
+func (s *Service) recordAdded(hash string, already bool) {
+	if already {
+		return
+	}
+	now := time.Now()
+	s.s.SetAdded(hash, now)
+	if err := s.db.SaveAdded(hash, now); err != nil {
+		s.log.Warn().Err(err).Str(dlog.KeyHash, hash).Msg("saving when the torrent was added")
+	}
+}
+
+// has reports whether a torrent is in any route, or was added before and is still loading.
+func (s *Service) has(hash string) bool {
+	return s.s.GetRouteFromHash(hash) != "" || s.s.addedKnown(hash)
+}
+
 func (s *Service) AddMagnet(r, m string) error {
 	if err := config.ValidateRouteName(r); err != nil {
 		return err
 	}
+	var hash string
+	if spec, err := metainfo.ParseMagnetUri(m); err == nil {
+		hash = spec.InfoHash.HexString()
+	}
+	already := s.has(hash)
 	if err := s.addMagnet(r, m); err != nil {
 		return err
 	}
 
 	// Add to db
-	return s.db.AddMagnet(r, m)
+	if err := s.db.AddMagnet(r, m); err != nil {
+		return err
+	}
+	s.recordAdded(hash, already)
+	return nil
 }
 
 // AddTorrentMetaInfo adds a torrent from its .torrent file, as Sonarr and Radarr upload
@@ -380,11 +458,17 @@ func (s *Service) AddTorrentMetaInfo(r string, mi *metainfo.MetaInfo) error {
 	}
 	magnet := m.String()
 
+	hash := mi.HashInfoBytes().HexString()
+	already := s.has(hash)
 	if err := s.addTorrent(r, func() (fs.Torrent, error) { return s.c.AddTorrent(mi) }); err != nil {
 		return err
 	}
 
-	return s.db.AddMagnet(r, magnet)
+	if err := s.db.AddMagnet(r, magnet); err != nil {
+		return err
+	}
+	s.recordAdded(hash, already)
+	return nil
 }
 
 func (s *Service) ListLinks() (map[string]string, error) {
@@ -468,6 +552,13 @@ func (s *Service) forgetUnloaded(loaded map[string]bool) {
 		if err := s.db.ForgetUnlisted(h); err != nil {
 			s.log.Warn().Err(err).Str(dlog.KeyHash, h).Msg("forgetting which of the torrent's files aren't listed")
 		}
+		s.forgetAdded(h)
+	}
+}
+
+func (s *Service) forgetAdded(hash string) {
+	if err := s.db.ForgetAdded(hash); err != nil {
+		s.log.Warn().Err(err).Str(dlog.KeyHash, hash).Msg("forgetting when the torrent was added")
 	}
 }
 
@@ -649,6 +740,7 @@ func (s *Service) addToFiles(r, hash string, t fs.Torrent) ([]func(string), erro
 	// before its files are there, or the folder would show all of them for a moment
 	tfs.Unlist(hash, unlisted)
 	tfs.AddTorrent(t)
+	delete(s.loadFailed, hash)
 	return append([]func(string){}, s.torrentAddedListeners...), nil
 }
 
@@ -713,6 +805,7 @@ func (s *Service) RemoveFromHash(r, h string) error {
 		return nil
 	}
 	delete(s.lastHealth, h)
+	delete(s.loadFailed, h)
 	s.timings.Forget(h)
 	listeners := append([]func(string){}, s.torrentRemovedListeners...)
 	s.mu.Unlock()
@@ -726,6 +819,7 @@ func (s *Service) RemoveFromHash(r, h string) error {
 	if err := s.db.ForgetUnlisted(h); err != nil {
 		s.log.Warn().Err(err).Str(dlog.KeyHash, h).Msg("forgetting which of the torrent's files aren't listed")
 	}
+	s.forgetAdded(h)
 	s.mu.Lock()
 	delete(s.peersOffered, h)
 	s.mu.Unlock()

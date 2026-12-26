@@ -90,6 +90,7 @@ type torrentView struct {
 	// for sorting: bytes a second moved, and seconds since added
 	activity float64
 	age      float64
+	added    time.Time
 	// Pieces is empty until the torrent's metadata arrives.
 	Pieces   []pieceSegment
 	Progress string
@@ -285,6 +286,10 @@ func sortTorrents(ts []torrentView, by string) {
 				return c
 			}
 		case "newest":
+			// a torrent whose time nobody kept goes after those with one
+			if c := b.added.Compare(a.added); c != 0 {
+				return c
+			}
 			if c := cmp.Compare(a.age, b.age); c != 0 {
 				return c
 			}
@@ -306,6 +311,7 @@ func newTorrentView(route string, ts *torrent.TorrentStats) torrentView {
 		Seeders:   ts.Seeders,
 		PieceSize: humanize.IBytes(uint64(max(ts.PieceSize, 0))),
 		age:       ts.AgeSeconds,
+		added:     ts.Added,
 		Stuck:     stuck(ts),
 	}
 	if ts.TimePassed > 0 {

@@ -2,6 +2,7 @@ package torrent
 
 import (
 	"errors"
+	"maps"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -40,6 +41,30 @@ type MockLoaderAdder struct {
 	Infos        map[string][]byte
 	Peers        map[string][]string
 	Unlisted     map[string][]string
+	Added        map[string]time.Time
+}
+
+func (m *MockLoaderAdder) SaveAdded(hash string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Added == nil {
+		m.Added = make(map[string]time.Time)
+	}
+	m.Added[hash] = at
+	return nil
+}
+
+func (m *MockLoaderAdder) ListAdded() (map[string]time.Time, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return maps.Clone(m.Added), nil
+}
+
+func (m *MockLoaderAdder) ForgetAdded(hash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.Added, hash)
+	return nil
 }
 
 func (m *MockLoaderAdder) SavePeers(hash string, addrs []string) error {
@@ -799,4 +824,58 @@ func TestService_AddMagnet_AddsAgainATorrentDroppedAsItWasAdded(t *testing.T) {
 	require.NoError(t, svc.AddMagnet("r1", magnet))
 	require.Equal(t, []fs.Torrent{dropped, fresh}, adds)
 	require.Equal(t, map[string]fs.Torrent{hash.HexString(): fresh}, stats.GetTorrentsInRoute("r1"))
+}
+
+// When a torrent was added is kept from the first time, over adding it again and a restart, and
+// goes with the torrent.
+func TestService_RecordsWhenAdded(t *testing.T) {
+	const h = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4"
+	const magnet = "magnet:?xt=urn:btih:" + h
+	mockT := &mockTorrent{hash: metainfo.NewHashFromHex(h), name: "Film", info: &metainfo.Info{Name: "Film", PieceLength: 1 << 20, Length: 5 << 20}}
+	client := &mockTorrentClient{
+		addMagnetFunc: func(string) (fs.Torrent, error) { return mockT, nil },
+		torrentFunc:   func(metainfo.Hash) (fs.Torrent, bool) { return mockT, true },
+	}
+	db := &MockLoaderAdder{}
+	stats := NewStats()
+	svc := NewService(nil, db, stats, client, 1, 1, false, false, nil)
+	require.NoError(t, svc.AddMagnet("films", magnet))
+	first := stats.Brief()[0]
+	require.WithinDuration(t, time.Now(), first.Added, time.Minute)
+	require.Equal(t, int64(5<<20), first.Size)
+	require.NoError(t, svc.AddMagnet("films", magnet))
+	require.Equal(t, first.Added, stats.Brief()[0].Added)
+
+	db.Magnets = map[string][]string{"films": {magnet}}
+	stats = NewStats()
+	svc = NewService(nil, db, stats, client, 1, 1, false, false, nil)
+	_, err := svc.Load()
+	require.NoError(t, err)
+	svc.loadWg.Wait()
+	require.True(t, first.Added.Equal(stats.Brief()[0].Added))
+
+	stats.Del("films", h)
+	require.False(t, stats.addedKnown(h))
+}
+
+func TestService_Loading(t *testing.T) {
+	const slow = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4"
+	const bad = "3b5b68df56502da2f1fb89eb5b3cba14d3345c2f"
+	gotInfo := make(chan struct{})
+	client := &mockTorrentClient{addMagnetFunc: func(m string) (fs.Torrent, error) {
+		if strings.Contains(m, bad) {
+			return nil, errors.New("no")
+		}
+		return &mockTorrent{hash: metainfo.NewHashFromHex(slow), gotInfo: gotInfo}, nil
+	}}
+	db := &MockLoaderAdder{MockLoader: MockLoader{Magnets: map[string][]string{"films": {"magnet:?xt=urn:btih:" + slow, "magnet:?xt=urn:btih:" + bad}}}}
+	svc := NewService(nil, db, NewStats(), client, 60, 1, false, false, nil)
+	_, err := svc.Load()
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return svc.Loading() == LoadProgress{Total: 2, Pending: 1, Failed: 1}
+	}, 5*time.Second, 5*time.Millisecond)
+	close(gotInfo)
+	svc.loadWg.Wait()
+	require.Equal(t, LoadProgress{Total: 2, Failed: 1}, svc.Loading())
 }

@@ -45,6 +45,10 @@ type TorrentStats struct {
 	// for a grace period rather than alarming on a number that hasn't
 	// stabilized yet.
 	AgeSeconds float64 `json:"ageSeconds"`
+	// Added is when someone added the torrent, over restarts, or zero when that isn't known.
+	Added time.Time `json:"-"`
+	// Size is all its files, or 0 until its metadata arrives.
+	Size int64 `json:"-"`
 }
 
 type byName []*TorrentStats
@@ -90,6 +94,10 @@ type Stats struct {
 	torrentsByRoute map[string]map[string]fs.Torrent
 	previousStats   map[string]*stat
 	addedAt         map[string]time.Time
+	// added is when someone added each torrent, where addedAt starts again with the process
+	added map[string]time.Time
+	// sizes keeps each torrent's size, as adding it up goes through every file
+	sizes map[string]int64
 }
 
 func NewStats() *Stats {
@@ -98,6 +106,8 @@ func NewStats() *Stats {
 		torrentsByRoute: make(map[string]map[string]fs.Torrent),
 		previousStats:   make(map[string]*stat),
 		addedAt:         make(map[string]time.Time),
+		added:           make(map[string]time.Time),
+		sizes:           make(map[string]int64),
 	}
 }
 
@@ -131,6 +141,20 @@ func (s *Stats) Add(route string, t fs.Torrent) {
 	s.torrentsByRoute[route][h] = t
 }
 
+// SetAdded records when someone added a torrent, which can be before it has loaded.
+func (s *Stats) SetAdded(hash string, at time.Time) {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	s.added[hash] = at
+}
+
+func (s *Stats) addedKnown(hash string) bool {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	_, ok := s.added[hash]
+	return ok
+}
+
 // Del removes a torrent from one route, and forgets it entirely once no route has it.
 func (s *Stats) Del(route, hash string) {
 	s.mut.Lock()
@@ -148,6 +172,8 @@ func (s *Stats) Del(route, hash string) {
 	delete(s.torrents, hash)
 	delete(s.previousStats, hash)
 	delete(s.addedAt, hash)
+	delete(s.added, hash)
+	delete(s.sizes, hash)
 }
 
 func (s *Stats) GetAllTorrents() map[string]fs.Torrent {
@@ -383,8 +409,16 @@ func (s *Stats) stats(now time.Time, t fs.Torrent, chunks bool) *TorrentStats {
 	ts.Name = t.Name()
 	ts.TotalPieces = totalPieces
 
-	if t.Info() != nil {
-		ts.PieceSize = t.Info().PieceLength
+	ts.Added = s.added[hash]
+
+	if info := t.Info(); info != nil {
+		ts.PieceSize = info.PieceLength
+		size, ok := s.sizes[hash]
+		if !ok {
+			size = info.TotalLength()
+			s.sizes[hash] = size
+		}
+		ts.Size = size
 	}
 
 	return ts

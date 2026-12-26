@@ -71,7 +71,7 @@ func torrentTitles(s torrentService) map[string]libraryName {
 // stuck reports whether a torrent can't play what isn't cached, as nobody connected has it.
 func stuck(ts *torrent.TorrentStats) bool {
 	patience := seederGrace
-	if ts.TotalPieces == 0 {
+	if ts.TotalPieces == 0 && ts.PieceSize == 0 {
 		patience = metadataPatience
 	}
 	return ts.Peers == 0 && time.Duration(ts.AgeSeconds*float64(time.Second)) >= patience

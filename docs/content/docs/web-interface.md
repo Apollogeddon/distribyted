@@ -11,21 +11,40 @@ It has four places: **Dashboard**, **Library**, **Cache** and **System**. Librar
 torrents, files and links, and System the log and the shared folders, with buttons under the
 heading to move between them.
 
-A banner at the top of every page but the dashboard, which shows the same itself, says when streaming is in trouble: a read that has waited
+A banner at the top of every page but the dashboard, which says the same itself, says when streaming is in trouble: a read that has waited
 more than ten seconds for data, a file playing from a torrent with no peers left, reads
 that gave up in the last hour, or links still waiting for their torrents a couple of minutes
 after a start. Each has a link to where to look next.
 
 ## Dashboard
 
-The dashboard opens with what's playing. Beside it on a wide screen, and under it on a phone,
-**Needs you** lists the streams and torrents in trouble, each with what's wrong and a button
-for what to do about it. It isn't there when nothing is.
+The dashboard opens with one line that says whether distribyted is working. When something is
+wrong it names it, counts anything else that needs a look, and links to where to go. It tells
+apart what stops things, such as a mount that isn't there or a stream waiting for data, from
+what leaves the rest working, such as a torrent with no peers. After a start it says how many
+torrents have loaded.
 
-Below are the figures: download and upload speed, how many torrents there are and how many
-are short of seeders, how many links there are and whether any are waiting or missing, and
-how full the piece cache is. The last three open the page with the detail. Under them is a
-chart of the last minute's speed.
+Under that is what's playing. Beside it on a wide screen, and below it on a phone, **Needs you**
+lists the torrents with no peers, torrents that didn't load, links whose file is missing or
+that still wait for their torrent, and reads that gave up in the last hour, each with a button
+for what to do about it. It isn't there when nothing is. When no torrent at all has a peer, the
+line at the top says so once instead.
+
+Then come three figures, each opening the page with the detail:
+
+- **Torrents:** how many there are and what they hold in all, and how many are still loading. A
+  torrent's size counts once its metadata has come.
+- **Cache:** how full the piece cache is.
+- **Downloaded:** how much was downloaded in the last day, or since distribyted started if
+  that's sooner, and how much of it had been downloaded before, then evicted.
+
+Last are the speeds now with a chart of the last minute, and the four torrents added last. When
+a torrent was added is recorded from this version on: older ones, and those from the
+configuration file or a watched folder, have no time and aren't listed. The Library's *Newest*
+order uses the same times.
+
+The page refreshes every two seconds while it's in view. The links are checked every 30 seconds,
+and each time the page is opened.
 
 On a new server, with no torrents yet, it offers to add the first one. Without a route to
 add it to, it says how to make one in the configuration file, as the Library does.
@@ -37,7 +56,7 @@ MP4, MOV, M4A, FLAC or MP3), distribyted reads how long it plays from its header
 shows the position and what's buffered as times; for anything else, such as a book, a PDF
 or a ROM, they're in bytes. The position is estimated from how far into the file the player
 reads, so it's approximate for a file whose bitrate varies. A stream whose read has waited
-more than two seconds, or whose torrent has no peers left with little cached ahead, says why.
+more than two seconds, or whose torrent has no peers left with little cached ahead, says so.
 
 Colours keep one meaning across the interface: plum for what you can press or follow
 (pink in dark mode), blue for cached data, and green, amber and red for health. Paused and

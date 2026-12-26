@@ -1,8 +1,11 @@
 package http
 
 import (
+	"cmp"
 	"fmt"
+	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,11 +44,23 @@ type playingView struct {
 	// "56 s buffered", "9.0 MiB/s from 34 peers".
 	Position, Buffer, Transfer string
 	TorrentHref                string
+	NoPeers                    bool
 }
 
 func (v playingView) PlayedWidth() string   { return fmt.Sprintf("width: %d%%", v.Played) }
 func (v playingView) BufferedWidth() string { return fmt.Sprintf("width: %d%%", v.Buffered) }
 func (v playingView) HeadLeft() string      { return fmt.Sprintf("left: %d%%", v.Played) }
+
+// StuckReason says why a stream with no peers will stop, or has.
+func (v playingView) StuckReason() string {
+	if v.Status.Level != "warn" || !v.NoPeers {
+		return ""
+	}
+	if v.Status.Label != noPeersLabel {
+		return "Nobody is left to send the rest."
+	}
+	return v.Status.Reason
+}
 
 // activeReads is what's being read now; a var so tests can stand in for the filesystem.
 var activeReads = dfs.ActiveReads
@@ -80,9 +95,9 @@ func newPlayingViews(ss *torrent.Stats, s torrentService, now time.Time) []playi
 	}
 	names := libraryNames(s)
 	var out []playingView
-	for i, r := range reads {
+	for _, r := range reads {
 		v := playingView{
-			ID:    fmt.Sprintf("playing-%s-%d", r.Hash, i),
+			ID:    fmt.Sprintf("playing-%s-%s", r.Hash, url.QueryEscape(r.Path)),
 			Title: path.Base(r.Path),
 		}
 		if ss != nil {
@@ -98,11 +113,15 @@ func newPlayingViews(ss *torrent.Stats, s torrentService, now time.Time) []playi
 			v.Played = int(min(r.Pos*100/r.Size, 100))
 			v.Buffered = int(min((r.Pos+r.Ahead)*100/r.Size, 100))
 		}
-		v.Cached = r.Cached
+		v.Cached, v.NoPeers = r.Cached, r.Peers == 0
 		v.Position, v.Buffer, v.Transfer = playingFacts(r)
 		v.Status = playingStatus(r, now)
 		out = append(out, v)
 	}
+	// reads come latest first, which would swap two streams about at every refresh
+	slices.SortStableFunc(out, func(a, b playingView) int {
+		return cmp.Or(strings.Compare(a.Title, b.Title), strings.Compare(a.ID, b.ID))
+	})
 	return out
 }
 
@@ -118,6 +137,8 @@ func playingFacts(r dfs.ReadActivity) (position, buffer, transfer string) {
 	}
 
 	switch {
+	case r.Waiting >= waitWarning:
+		buffer = "Waiting for " + span(r.Waiting)
 	case r.Ahead <= 0:
 		buffer = "Nothing buffered"
 	case r.Duration > 0 && r.Size > 0:

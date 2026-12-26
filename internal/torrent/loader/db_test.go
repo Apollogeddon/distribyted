@@ -3,6 +3,7 @@ package loader
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/dgraph-io/badger/v4"
 
@@ -208,4 +209,29 @@ func TestDB_Peers(t *testing.T) {
 
 	require.NoError(t, db.ForgetPeers(h))
 	require.Empty(t, db.LoadPeers(h))
+}
+
+func TestDB_Added(t *testing.T) {
+	dir := t.TempDir()
+	db, err := NewDB(dir)
+	require.NoError(t, err)
+	const h = "c9e15763f722f23e98a29decdfae341b98d53056"
+	at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.SaveAdded(h, at))
+	require.NoError(t, db.Close())
+
+	db, err = NewDB(dir)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	added, err := db.ListAdded()
+	require.NoError(t, err)
+	require.Equal(t, map[string]time.Time{h: at}, added, "kept across a restart")
+	saved, err := db.SavedHashes()
+	require.NoError(t, err)
+	require.Equal(t, []string{h}, saved, "so it's forgotten with a torrent that's gone")
+
+	require.NoError(t, db.ForgetAdded(h))
+	added, err = db.ListAdded()
+	require.NoError(t, err)
+	require.Empty(t, added)
 }
