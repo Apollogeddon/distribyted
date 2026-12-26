@@ -155,3 +155,13 @@ var filesPrepareHandler = func(cfs containerFS, conf *config.Root) gin.HandlerFu
 		render(c, http.StatusOK, readinessDialog(newReadinessView(cfs, conf, p)))
 	}
 }
+
+func readinessTone(readiness string) string {
+	switch readiness {
+	case "ready":
+		return "tone-ok"
+	case "part":
+		return "tone-warn"
+	}
+	return "tone-idle"
+}

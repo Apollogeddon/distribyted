@@ -1,22 +1,33 @@
 package http
 
+import "slices"
+
 // The page shell every signed-in page shares, and the small pieces most pages use. Pages
 // are typed Go components, compiled with templ (go generate) into view_*_templ.go.
 
 const htmxConfig = `{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}`
 
+// navItem is a place in the sidebar and the tabs. One with several pages opens the first, and
+// each of them shows the others (subnav).
 type navItem struct {
-	Key, Href, Label, Icon string
+	Label, Icon string
+	Pages       []navPage
 }
 
+type navPage struct {
+	Key, Href, Label string
+}
+
+// navItems are few enough to fit side by side on a phone.
 var navItems = []navItem{
-	{"dashboard", "/", "Dashboard", "layout-dashboard"},
-	{"routes", "/routes", "Routes", "folders"},
-	{"files", "/files", "Files", "folder-tree"},
-	{"links", "/links", "Links", "link"},
-	{"cache", "/cache", "Cache", "hard-drive"},
-	{"servers", "/servers", "Servers", "share-2"},
-	{"logs", "/logs", "Logs", "scroll-text"},
+	{"Dashboard", "layout-dashboard", []navPage{{"dashboard", "/", "Dashboard"}}},
+	{"Library", "folders", []navPage{{"routes", "/routes", "Torrents"}, {"files", "/files", "Files"}, {"links", "/links", "Links"}}},
+	{"Cache", "hard-drive", []navPage{{"cache", "/cache", "Cache"}}},
+	{"System", "scroll-text", []navPage{{"logs", "/logs", "Log"}, {"servers", "/servers", "Shared folders"}}},
+}
+
+func (i navItem) has(key string) bool {
+	return slices.ContainsFunc(i.Pages, func(p navPage) bool { return p.Key == key })
 }
 
 // icon draws one of the Lucide icons in icons.go.
@@ -46,8 +57,47 @@ templ head(title string) {
 	<meta name="htmx-config" content={ htmxConfig }/>
 }
 
-// page is the shell: the sidebar, the top bar phones get, and the dialogs and toasts the
-// scripts use. active names the sidebar entry to mark.
+// navLinks lists links to pages, marking the active one.
+templ navLinks(active string) {
+	for _, item := range navItems {
+		<li>
+			<a class="nav-link" href={ templ.SafeURL(item.Pages[0].Href) } if item.has(active) {
+				aria-current="page"
+			}>
+				@icon(item.Icon)
+				<span>{ item.Label }</span>
+			</a>
+		</li>
+	}
+}
+
+// subnav lists the pages that share the active one's place in the sidebar.
+templ subnav(active string) {
+	for _, item := range navItems {
+		if item.has(active) && len(item.Pages) > 1 {
+			<nav class="subnav" aria-label={ item.Label }>
+				for _, p := range item.Pages {
+					<a class="filter" href={ templ.SafeURL(p.Href) } if p.Key == active {
+						aria-current="page"
+					}>{ p.Label }</a>
+				}
+			</nav>
+		}
+	}
+}
+
+// logoutForm is a POST form, so another site can't log you out with a link or an image.
+templ logoutForm() {
+	<form method="post" action="/logout">
+		<button type="submit" class="nav-button">
+			@icon("log-out")
+			<span>Log out</span>
+		</button>
+	</form>
+}
+
+// page is the shell: the sidebar, the top bar and bottom tabs phones get instead, and the
+// dialogs and toasts the scripts use. active names the page to mark.
 templ page(title, active string) {
 	<!DOCTYPE html>
 	<html lang="en">
@@ -57,44 +107,21 @@ templ page(title, active string) {
 		<body>
 			<a class="skip" href="#main">Skip to content</a>
 			<div class="shell">
-				<aside id="sidebar" class="sidebar" aria-label="Main">
-					<div class="brand-row">
-						<a class="brand" href="/">@brandMark() distribyted</a>
-						<button type="button" class="btn-icon sidebar-close" data-close-nav aria-label="Close menu">
-							@icon("x")
-						</button>
-					</div>
+				<aside class="sidebar" aria-label="Main">
+					<a class="brand" href="/">@brandMark() distribyted</a>
 					<nav>
 						<ul class="nav">
-							for _, item := range navItems {
-								<li>
-									<a class="nav-link" href={ templ.SafeURL(item.Href) } if item.Key == active {
-										aria-current="page"
-									}>
-										@icon(item.Icon)
-										{ item.Label }
-									</a>
-								</li>
-							}
+							@navLinks(active)
 						</ul>
 					</nav>
 					<div class="sidebar-foot">
-						// a POST form, so another site can't log you out with a link or an image
-						<form method="post" action="/logout">
-							<button type="submit" class="nav-button">
-								@icon("log-out")
-								Log out
-							</button>
-						</form>
+						@logoutForm()
 					</div>
 				</aside>
-				<div class="backdrop" data-close-nav></div>
 				<div class="main">
 					<header class="topbar">
-						<button type="button" class="btn-icon" id="nav-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Menu">
-							@icon("menu")
-						</button>
 						<a class="brand" href="/">@brandMark() distribyted</a>
+						@logoutForm()
 					</header>
 					<main id="main" class="content">
 						<div id="offline-banner" class="alert alert-danger" role="status" hidden>
@@ -109,6 +136,11 @@ templ page(title, active string) {
 					</main>
 				</div>
 			</div>
+			<nav class="tabs" aria-label="Main">
+				<ul class="nav">
+					@navLinks(active)
+				</ul>
+			</nav>
 			<dialog id="confirm-dialog" class="small" aria-labelledby="confirm-title" aria-describedby="confirm-body">
 				<div class="dialog-head"><h2 id="confirm-title">Please confirm</h2></div>
 				<p id="confirm-body"></p>
@@ -142,6 +174,30 @@ templ pageHeader(title, subtitle string) {
 	</div>
 }
 
+// sectionHeader is pageHeader for a page that shares its place with others. On a phone the
+// links between them come straight after the heading, where what each page says and offers
+// can't move them.
+templ sectionHeader(title, active, subtitle string) {
+	<div class="page-header section-header">
+		<h1>{ title }</h1>
+		@subnav(active)
+		if subtitle != "" {
+			<p>{ subtitle }</p>
+		}
+		{ children... }
+	</div>
+}
+
+// notFoundView is for an address no page has.
+templ notFoundView() {
+	@page("Page not found", "") {
+		@pageHeader("Page not found", "")
+		@emptyState("folders") {
+			There's nothing at this address. <a href="/">Go to the dashboard</a>
+		}
+	}
+}
+
 // dialogHead is a dialog's title and close button. id names the title for aria-labelledby.
 templ dialogHead(id, title string) {
 	<div class="dialog-head">
@@ -153,7 +209,7 @@ templ dialogHead(id, title string) {
 }
 
 templ emptyState(iconName string) {
-	<div class="card empty">
+	<div class="empty">
 		@icon(iconName)
 		<p>
 			{ children... }
@@ -178,7 +234,7 @@ templ loginPage(next string, failed, tooMany bool) {
 			<main class="login">
 				<div class="card login-card">
 					<div class="brand">@brandMark() distribyted</div>
-					<p>Log in to manage your torrents and mounts.</p>
+					<h1>Log in</h1>
 					if failed {
 						<div class="alert alert-danger" role="alert">
 							@icon("triangle-alert")
@@ -224,4 +280,15 @@ templ healthBanner(items []bannerItem) {
 			</div>
 		}
 	</div>
+}
+
+// more is what most people don't need, closed until it's asked for. It stays open through a
+// refresh, by its id.
+templ more(id, label string) {
+	<details class="more" id={ id }>
+		<summary>{ label }</summary>
+		<div class="more-body">
+			{ children... }
+		</div>
+	</details>
 }

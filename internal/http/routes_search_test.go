@@ -21,7 +21,7 @@ func searchStats() *dtorrent.Stats {
 
 // A search keeps the torrents whose name has every word typed, and the routes they're in.
 func TestRoutesPage_Search(t *testing.T) {
-	p := newRoutesPageFor(routesConf("radarr", "sonarr"), searchStats(), "  1080P arrival ", "")
+	p := newRoutesPageFor(routesConf("radarr", "sonarr"), searchStats(), nil, "  1080P arrival ", "")
 	require.Equal(t, "1080P arrival", p.Query)
 	require.Equal(t, "name", p.Sort)
 	require.Equal(t, 1, p.Shown)
@@ -32,7 +32,7 @@ func TestRoutesPage_Search(t *testing.T) {
 	require.Equal(t, "Arrival.2016.1080p", p.Routes[0].Torrents[0].Name)
 
 	// with nothing typed, every route shows, empty or not
-	p = newRoutesPageFor(routesConf("radarr", "sonarr", "empty"), searchStats(), "", "bogus")
+	p = newRoutesPageFor(routesConf("radarr", "sonarr", "empty"), searchStats(), nil, "", "bogus")
 	require.Equal(t, "name", p.Sort, "an unknown sort falls back to the default")
 	require.Len(t, p.Routes, 3)
 	require.Equal(t, 3, p.Shown)

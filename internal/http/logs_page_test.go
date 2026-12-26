@@ -85,7 +85,10 @@ func TestServersPage(t *testing.T) {
 func TestDashboard(t *testing.T) {
 	r, err := NewHandler(nil, dtorrent.NewStats(), nil, nil, nil, nil, "", routesConf(), "", nil)
 	require.NoError(t, err)
+	require.NotContains(t, get(r, "/").Body.String(), "Speed, last minute", "a new server has none to show")
 
+	r, err = NewHandler(nil, searchStats(), nil, nil, nil, nil, "", routesConf(), "", nil)
+	require.NoError(t, err)
 	w := get(r, "/")
 	require.Equal(t, http.StatusOK, w.Code)
 	body := w.Body.String()

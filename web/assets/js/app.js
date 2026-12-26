@@ -1,6 +1,6 @@
-// Shared by every page, which Go renders: dialogs, the confirm dialog, toasts, the sidebar
-// on narrow screens, the theme button, the offline banner, the Add link form's file dropdown, and
-// the glue between htmx responses and them. Pages need no other script.
+// Shared by every page, which Go renders: dialogs, the confirm dialog, toasts, the offline
+// banner, the Add link form's file dropdown, and the glue between htmx responses and them.
+// Pages need no other script.
 (function () {
     "use strict";
 
@@ -54,32 +54,6 @@
         setTimeout(function () { t.remove(); }, level === "error" ? 8000 : 4000);
     }
     D.toast = toast;
-
-    // the sidebar is a drawer on narrow screens: the menu button opens it, and its close
-    // button, the backdrop or Escape close it
-    var body = document.body;
-    var toggle = document.getElementById("nav-toggle");
-    function nav(open) {
-        body.classList.toggle("nav-open", open);
-        if (toggle) toggle.setAttribute("aria-expanded", String(open));
-        body.style.overflow = open ? "hidden" : "";
-        if (open) {
-            var first = document.querySelector("#sidebar a, #sidebar button");
-            if (first) first.focus();
-        } else if (toggle && document.activeElement && document.activeElement.closest("#sidebar")) {
-            toggle.focus();
-        }
-    }
-    if (toggle) toggle.addEventListener("click", function () { nav(!body.classList.contains("nav-open")); });
-    document.addEventListener("click", function (e) {
-        if (e.target.closest("[data-close-nav]")) nav(false);
-    });
-    document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape" && body.classList.contains("nav-open")) nav(false);
-    });
-    window.matchMedia("(min-width: 900px)").addEventListener("change", function (e) {
-        if (e.matches) nav(false);
-    });
 
     var offline = {
         show: function () {
@@ -220,6 +194,13 @@
     });
 
     if (!window.htmx) return;
+
+    // the server doesn't know which details are open, so a refresh would close them
+    if (window.Idiomorph) {
+        window.Idiomorph.defaults.callbacks.beforeAttributeUpdated = function (name, node) {
+            return !(name === "open" && node.tagName === "DETAILS");
+        };
+    }
 
     document.body.addEventListener("htmx:confirm", function (e) {
         if (!e.detail.question) return;

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -20,8 +21,8 @@ import (
 	"github.com/Apollogeddon/distribyted/internal/torrent"
 )
 
-// The Routes page is rendered on the server: the page and the fragments htmx swaps into it
-// come from the same templates, routes.html and routes_table.html.
+// The library's torrents page is rendered on the server: the page and the fragments htmx swaps
+// into it come from the same templates.
 
 const (
 	// seederGrace withholds the few-seeders warning while a new torrent is still connecting:
@@ -41,6 +42,10 @@ type routesPage struct {
 	Sorts       []sortOption
 	// Shown and Total count the torrents matching Query, and all of them.
 	Shown, Total int
+	// Stuck are the first few torrents that have no peers, whatever the search; StuckTotal
+	// counts them all.
+	Stuck      []torrentView
+	StuckTotal int
 	// Names is every route a torrent can be added to: the configured ones and any that
 	// only exist because a torrent was added to them.
 	Names []string
@@ -51,6 +56,8 @@ type routeView struct {
 	Torrents []torrentView
 	// Total is how many torrents the route has, matching Query or not.
 	Total int
+	// Above is how many of them are in the page's Stuck instead.
+	Above int
 }
 
 type sortOption struct {
@@ -58,11 +65,11 @@ type sortOption struct {
 	Selected     bool
 }
 
-// routesSorts are the orders the Routes page offers, the first the default.
+// routesSorts are the orders the torrents page offers, the first the default.
 var routesSorts = []sortOption{
 	{Value: "name", Label: "Name"},
 	{Value: "active", Label: "Most active"},
-	{Value: "attention", Label: "Needs attention first"},
+	{Value: "attention", Label: "Needs you first"},
 	{Value: "newest", Label: "Newest"},
 }
 
@@ -74,9 +81,12 @@ type torrentView struct {
 	ID, DeleteURL     string
 	Href              string // the torrent's own page
 	Route, Name, Hash string
+	Library           libraryName
+	Stuck             bool // it has no peers
 	Down, Up          string
 	Peers, Seeders    int
 	PieceSize         string
+	Percent           int // of its pieces that are here
 	// for sorting: bytes a second moved, and seconds since added
 	activity float64
 	age      float64
@@ -86,14 +96,44 @@ type torrentView struct {
 	Health   health
 }
 
+// Title is what the library calls the torrent, or its own name.
+func (t torrentView) Title() string { return cmp.Or(t.Library.Title, t.Name) }
+
+// Release is the torrent's own name, when the library has another for it.
+func (t torrentView) Release() string {
+	if t.Library.Title == "" {
+		return ""
+	}
+	return t.Name
+}
+
+func (t torrentView) DeleteQuestion() string {
+	return "Delete “" + t.Title() + "” from " + t.Route + "? Its files disappear from every mount, and links to them stop working."
+}
+
+// Status is the torrent's health, but for one that has looked long enough for its file list.
+func (t torrentView) Status() health {
+	if t.Stuck && t.Health.Level != "warn" {
+		return health{Level: "warn", Label: noPeersLabel, Reason: "Nobody has sent its file list yet, so none of it can play."}
+	}
+	return t.Health
+}
+
+// attention orders torrents for the attention sort: those nobody shares, then by health.
+func (t torrentView) attention() int {
+	if t.Stuck {
+		return -1
+	}
+	return healthRank[t.Health.Level]
+}
+
 type pieceSegment struct {
 	Class string
 	Width string
 	Label string
 }
 
-// health is a torrent's state as one word and, when it isn't fine, the reason, which the
-// page shows next to it rather than only in a tooltip.
+// health is a torrent's or a stream's state in a word or two and, when it isn't fine, the reason.
 type health struct {
 	Level  string // ok, wait or warn
 	Label  string
@@ -109,12 +149,18 @@ var pieceClasses = map[torrent.PieceStatus][2]string{
 }
 
 func newRoutesPage(conf *config.Root, ss *torrent.Stats) routesPage {
-	return newRoutesPageFor(conf, ss, "", "")
+	return newRoutesPageFor(conf, ss, nil, "", "")
+}
+
+// routeNames are the routes a torrent can be added to.
+func routeNames(conf *config.Root, ss *torrent.Stats) []string {
+	return newRoutesPage(conf, ss).Names
 }
 
 // newRoutesPageFor lists the torrents whose name holds every word of query, ignoring case,
-// in the order sortBy names (routesSorts).
-func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, query, sortBy string) routesPage {
+// in the order sortBy names (routesSorts). titles are the names the library has for them
+// (torrentTitles).
+func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, titles map[string]libraryName, query, sortBy string) routesPage {
 	byName := map[string]*routeView{}
 	var names []string
 	add := func(name string) *routeView {
@@ -136,7 +182,9 @@ func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, query, sortBy string
 		for _, rs := range ss.RoutesStats() {
 			rv := add(rs.Name)
 			for _, ts := range rs.TorrentStats {
-				rv.Torrents = append(rv.Torrents, newTorrentView(rs.Name, ts))
+				tv := newTorrentView(rs.Name, ts)
+				tv.Library = titles[torrentKey(path.Join("/", rs.Name, ts.Name))]
+				rv.Torrents = append(rv.Torrents, tv)
 			}
 		}
 	}
@@ -146,7 +194,7 @@ func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, query, sortBy string
 	if !slices.ContainsFunc(routesSorts, func(o sortOption) bool { return o.Value == sortBy }) {
 		sortBy = routesSorts[0].Value
 	}
-	page := routesPage{Title: "Routes", Names: names, Query: query, Sort: sortBy}
+	page := routesPage{Title: "Library", Names: names, Query: query, Sort: sortBy}
 	page.TableURL = "/routes/table?" + url.Values{"q": {query}, "sort": {sortBy}}.Encode()
 	for _, o := range routesSorts {
 		o.Selected = o.Value == sortBy
@@ -159,8 +207,11 @@ func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, query, sortBy string
 		page.Total += rv.Total
 		var kept []torrentView
 		for _, t := range rv.Torrents {
-			if matchesWords(t.Name+" "+t.Hash, words) {
-				t.ID = fmt.Sprintf("torrent-%d-%s", i, t.Hash)
+			t.ID = fmt.Sprintf("torrent-%d-%s", i, t.Hash)
+			if t.Stuck {
+				page.Stuck = append(page.Stuck, t)
+			}
+			if matchesWords(t.Title()+" "+t.Name+" "+t.Hash, words) {
 				kept = append(kept, t)
 			}
 		}
@@ -173,7 +224,40 @@ func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, query, sortBy string
 		}
 		page.Routes = append(page.Routes, rv)
 	}
+	sortTorrents(page.Stuck, "newest")
+	page.StuckTotal = len(page.Stuck)
+	page.Stuck = page.Stuck[:min(maxStuck, page.StuckTotal)]
+	if !page.Filtered() {
+		page.liftStuck()
+	}
 	return page
+}
+
+// Summary says what is here, and how much of it needs a look.
+func (p routesPage) Summary() string {
+	out := countOf(p.Total, "torrent") + " in " + countOf(len(p.Names), "route")
+	switch p.StuckTotal {
+	case 0:
+	case 1:
+		out += ", 1 needs you"
+	default:
+		out += fmt.Sprintf(", %d need you", p.StuckTotal)
+	}
+	return out + "."
+}
+
+// liftStuck takes the torrents in Stuck out of their routes, so each is listed once.
+func (p *routesPage) liftStuck() {
+	up := map[string]bool{}
+	for _, t := range p.Stuck {
+		up[t.ID] = true
+	}
+	for i := range p.Routes {
+		r := &p.Routes[i]
+		n := len(r.Torrents)
+		r.Torrents = slices.DeleteFunc(r.Torrents, func(t torrentView) bool { return up[t.ID] })
+		r.Above = n - len(r.Torrents)
+	}
 }
 
 // Filtered reports whether a search is narrowing the list.
@@ -197,7 +281,7 @@ func sortTorrents(ts []torrentView, by string) {
 				return c
 			}
 		case "attention":
-			if c := cmp.Compare(healthRank[a.Health.Level], healthRank[b.Health.Level]); c != 0 {
+			if c := cmp.Compare(a.attention(), b.attention()); c != 0 {
 				return c
 			}
 		case "newest":
@@ -205,13 +289,8 @@ func sortTorrents(ts []torrentView, by string) {
 				return c
 			}
 		}
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		return strings.Compare(strings.ToLower(a.Title()), strings.ToLower(b.Title()))
 	})
-}
-
-// Form is the empty add-magnet form the page starts with.
-func (p routesPage) Form() addMagnetForm {
-	return addMagnetForm{Names: p.Names}
 }
 
 func newTorrentView(route string, ts *torrent.TorrentStats) torrentView {
@@ -227,6 +306,7 @@ func newTorrentView(route string, ts *torrent.TorrentStats) torrentView {
 		Seeders:   ts.Seeders,
 		PieceSize: humanize.IBytes(uint64(max(ts.PieceSize, 0))),
 		age:       ts.AgeSeconds,
+		Stuck:     stuck(ts),
 	}
 	if ts.TimePassed > 0 {
 		tv.activity = float64(ts.DownloadedBytes+ts.UploadedBytes) / ts.TimePassed
@@ -253,9 +333,16 @@ func newTorrentView(route string, ts *torrent.TorrentStats) torrentView {
 		})
 		start += c.NumPieces
 	}
+	tv.Percent = complete * 100 / ts.TotalPieces
 	tv.Progress = fmt.Sprintf("%d%% · %s of %s pieces", complete*100/ts.TotalPieces,
 		humanize.Comma(int64(complete)), humanize.Comma(int64(ts.TotalPieces)))
 
+	if complete == ts.TotalPieces {
+		// it plays whoever is sharing it
+		tv.Stuck = false
+		tv.Health = health{Level: "ok", Label: "All cached"}
+		return tv
+	}
 	tv.Health = torrentHealth(ts)
 	return tv
 }
@@ -268,16 +355,20 @@ func torrentHealth(ts *torrent.TorrentStats) health {
 		note = fmt.Sprintf("Pieces are %s, so the first read of each part of a file waits longer. 1 MiB or less starts faster.", humanize.IBytes(uint64(ts.PieceSize)))
 	}
 	settled := time.Duration(ts.AgeSeconds*float64(time.Second)) >= seederGrace
-	var problem string
+	var label, problem string
 	switch {
 	case settled && ts.Peers == 0:
-		problem = "No peers are connected, so nothing more can be downloaded."
+		label, problem = noPeersLabel, "Only what's cached will play."
 	case settled && ts.Seeders < 2:
-		problem = fmt.Sprintf("Only %d seeder%s connected, so reads may be slow.", ts.Seeders, plural(ts.Seeders))
+		label = "1 seeder"
+		if ts.Seeders == 0 {
+			label = "No seeders"
+		}
+		problem = "Reads may be slow."
 	}
 	switch {
 	case problem != "":
-		return health{Level: "warn", Label: "Needs attention", Reason: strings.TrimSpace(problem + " " + note)}
+		return health{Level: "warn", Label: label, Reason: strings.TrimSpace(problem + " " + note)}
 	case !settled && ts.Seeders < 2:
 		return health{Level: "wait", Label: "Connecting", Reason: "Finding peers for this torrent."}
 	}
@@ -298,18 +389,18 @@ func plural(n int) string {
 	return "s"
 }
 
-var routesHandler = func(conf *config.Root, ss *torrent.Stats) gin.HandlerFunc {
+var routesHandler = func(conf *config.Root, ss *torrent.Stats, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		render(c, http.StatusOK, routesView(newRoutesPageFor(conf, ss, c.Query("q"), c.Query("sort"))))
+		render(c, http.StatusOK, routesView(newRoutesPageFor(conf, ss, torrentTitles(s), c.Query("q"), c.Query("sort"))))
 	}
 }
 
 // routesTableHandler renders just the routes, which the page polls. The search form asks for
 // them with push set, and gets the page's own address back for the address bar, so a search
 // survives a reload.
-var routesTableHandler = func(conf *config.Root, ss *torrent.Stats) gin.HandlerFunc {
+var routesTableHandler = func(conf *config.Root, ss *torrent.Stats, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		page := newRoutesPageFor(conf, ss, c.Query("q"), c.Query("sort"))
+		page := newRoutesPageFor(conf, ss, torrentTitles(s), c.Query("q"), c.Query("sort"))
 		if c.Query("push") != "" {
 			c.Header("HX-Push-Url", "/routes?"+url.Values{"q": {page.Query}, "sort": {page.Sort}}.Encode())
 		}
@@ -330,7 +421,7 @@ type addMagnetForm struct {
 var routesAddHandler = func(conf *config.Root, ss *torrent.Stats, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		form := addMagnetForm{
-			Names:  newRoutesPage(conf, ss).Names,
+			Names:  routeNames(conf, ss),
 			Route:  c.PostForm("route"),
 			Magnet: strings.TrimSpace(c.PostForm("magnet")),
 		}
@@ -368,7 +459,7 @@ var routesDeleteHandler = func(s torrentService) gin.HandlerFunc {
 			c.String(http.StatusInternalServerError, "Couldn't delete the torrent: %s", err)
 			return
 		}
-		// from the torrent's own page, which is gone now, back to Routes
+		// from the torrent's own page, which is gone now, back to the library
 		if c.Query("redirect") != "" {
 			c.Header("HX-Redirect", "/routes")
 		}

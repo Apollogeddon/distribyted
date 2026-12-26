@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Apollogeddon/distribyted/internal/fs"
 	"github.com/rs/zerolog"
@@ -22,6 +23,8 @@ type FS struct {
 	log zerolog.Logger
 	uid uint32
 	gid uint32
+
+	mounted atomic.Bool
 }
 
 func NewFS(fs fs.Filesystem) fuse.FileSystemInterface {
@@ -30,6 +33,11 @@ func NewFS(fs fs.Filesystem) fuse.FileSystemInterface {
 		fh:  &fileHandler{fs: fs},
 		log: l,
 	}
+}
+
+// Init is called once the filesystem is mounted.
+func (fs *FS) Init() {
+	fs.mounted.Store(true)
 }
 
 // Statfs reports a fixed 100TB, all free: real capacity is meaningless here
@@ -124,14 +132,11 @@ func (fs *FS) getContext() (uint32, uint32, int) {
 		return fs.uid, fs.gid, 0
 	}
 
-	// Only call fuse.Getcontext if we are likely in a real fuse mount
-	// This is a bit of a hack but avoids panics in unit tests on Windows
-	defer func() {
-		if r := recover(); r != nil {
-			// Recover from panic in fuse.Getcontext (likely DLL issue in tests)
-			_ = r
-		}
-	}()
+	// Without a mount there is no context, and asking for one on Windows calls a function that isn't
+	// loaded. Recovering from that can crash Go itself (golang/go#81238).
+	if !fs.mounted.Load() {
+		return 0, 0, 0
+	}
 
 	return fuse.Getcontext()
 }

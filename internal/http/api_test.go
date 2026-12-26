@@ -35,6 +35,11 @@ type mockTorrentService struct {
 	removeFromHashOnlyFunc func(h string) error
 	listLinksFunc          func() (map[string]string, error)
 	removeLinkFunc         func(path string) error
+	findPeersFunc          func(h string) error
+}
+
+func (m *mockTorrentService) FindPeers(h string) error {
+	return m.findPeersFunc(h)
 }
 
 func (m *mockTorrentService) AddMagnet(r, magnet string) error {

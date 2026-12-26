@@ -1,6 +1,7 @@
 package http
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +22,7 @@ func TestPlayingStatus(t *testing.T) {
 	st := playingStatus(waiting, now)
 	require.Equal(t, "Waiting for data", st.Label)
 	require.Equal(t, "warn", st.Level)
-	require.Contains(t, st.Reason, "12s")
+	require.Contains(t, st.Reason, "12 s")
 	require.Contains(t, st.Reason, "no peers left")
 
 	nopeers := playing
@@ -41,7 +42,10 @@ func TestDashboard_NowPlaying(t *testing.T) {
 	old := activeReads
 	t.Cleanup(func() { activeReads = old })
 	activeReads = func() []dfs.ReadActivity { return nil }
-	r := filesRouter(t, newTree(t), nil)
+	ss := dtorrent.NewStats()
+	ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune"})
+	r, err := NewHandler(nil, ss, nil, nil, nil, nil, "", routesConf("films"), "", nil)
+	require.NoError(t, err)
 	require.Contains(t, get(r, "/").Body.String(), "Nothing is being read.")
 
 	activeReads = func() []dfs.ReadActivity {
@@ -122,7 +126,66 @@ func TestDashboard_StatusLine(t *testing.T) {
 	require.Equal(t, 1, st.Torrents)
 	require.Zero(t, st.ShortOfPeers, "a torrent still connecting isn't short of seeders yet")
 
-	require.Equal(t, "All in place", dashboardStats{}.LinksNote())
+	require.Equal(t, "None yet", dashboardStats{}.LinksNote())
+	require.Equal(t, "All in place", dashboardStats{Links: 3}.LinksNote())
 	require.Equal(t, "1 waiting, 2 missing", dashboardStats{LinksWaiting: 1, LinksMissing: 2}.LinksNote())
 	require.Equal(t, "2 missing", dashboardStats{LinksMissing: 2}.LinksNote())
+}
+
+// What needs someone is named, with its one action. Torrents with no peers show the newest few.
+func TestDashboard_Needs(t *testing.T) {
+	stubBanner(t, nil, 2)
+	broken := &mockTorrentService{listLinksFunc: func() (map[string]string, error) {
+		return map[string]string{"/films/Dune (2021)/Dune.mkv": "/films/Dune/dune.mkv"}, nil
+	}}
+	cfs, err := dfs.NewContainerFs(map[string]dfs.Filesystem{"/films": dfs.NewMemory()})
+	require.NoError(t, err)
+	st := newDashboardStats(nil, dtorrent.NewStats(), nil, broken, cfs, nil)
+	body := renderToString(t, needsYou(st))
+	require.Contains(t, body, "1 link")
+	require.Contains(t, body, `href="/links?show=attention"`)
+	require.Contains(t, body, "2 reads")
+	require.Contains(t, body, `href="/logs?level=error"`)
+
+	alone := torrentView{Name: "Dune", Route: "films", Hash: duneHash, Href: "/routes/films/torrents/" + duneHash}
+	st = dashboardStats{Torrents: 4}
+	st.addStuck([]torrentView{alone, alone, alone, alone}, torrentTitles(broken))
+	require.Len(t, st.Needs, maxStuck)
+	body = renderToString(t, dashboardStatsView(st))
+	require.Contains(t, body, "Dune (2021)")
+	require.Contains(t, body, `hx-post="`+alone.Href+`/peers"`)
+	require.Contains(t, body, "All 4 torrents")
+
+	require.NotContains(t, renderToString(t, dashboardStatsView(dashboardStats{Torrents: 4})), "Needs you")
+}
+
+// A new server's dashboard helps add the first torrent rather than calling nothing well.
+func TestDashboard_Empty(t *testing.T) {
+	page := func(ss *dtorrent.Stats, s torrentService, routes ...string) string {
+		r, err := NewHandler(nil, ss, s, nil, nil, nil, "", routesConf(routes...), "", nil)
+		require.NoError(t, err)
+		body := get(r, "/").Body.String()
+		require.Equal(t, strings.Contains(body, "Add your first"), strings.Contains(get(r, "/dashboard/stats").Body.String(), "Add your first"), "a refresh agrees with the page")
+		return body
+	}
+
+	body := page(dtorrent.NewStats(), nil, "films")
+	require.Contains(t, body, "Add your first torrent")
+	require.Contains(t, body, `data-open-dialog="add-magnet"`)
+	require.Contains(t, body, `<dialog id="add-magnet"`)
+	require.Contains(t, body, `<option value="films"`)
+	require.NotContains(t, body, "All well seeded")
+	require.NotContains(t, body, "All in place")
+
+	body = page(dtorrent.NewStats(), nil)
+	require.Contains(t, body, "Add your first route")
+	require.Contains(t, body, "configuration file")
+	require.NotContains(t, body, "add-magnet", "there's no route to add one to")
+
+	ss := dtorrent.NewStats()
+	ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune"})
+	require.NotContains(t, page(ss, nil, "films"), "Add your first")
+
+	// torrents still loading after a restart have their links to show for it
+	require.False(t, dashboardStats{Links: 2}.Empty())
 }

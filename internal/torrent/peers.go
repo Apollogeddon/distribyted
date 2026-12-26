@@ -1,13 +1,17 @@
 package torrent
 
 import (
+	"context"
+	"fmt"
 	"net"
 	"net/netip"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/anacrolix/torrent"
+	"github.com/anacrolix/torrent/metainfo"
 
 	"github.com/Apollogeddon/distribyted/internal/fs"
 	dlog "github.com/Apollogeddon/distribyted/internal/log"
@@ -155,6 +159,79 @@ func (s *Service) offerPeers(t fs.Torrent) {
 	if len(pis) > 0 {
 		pa.AddPeers(pis)
 	}
+}
+
+// dhtSearchTime is long enough for a DHT search to have asked everyone close to the torrent.
+const dhtSearchTime = 2 * time.Minute
+
+// dhtSearcher is a client that can search the DHT for a torrent's peers.
+type dhtSearcher interface {
+	SearchDHT(ctx context.Context, h metainfo.Hash)
+}
+
+// SearchDHT asks every DHT server for the torrent's peers, and returns once they've all been
+// asked, ctx is done or the torrent is gone.
+func (tcw ClientWrapper) SearchDHT(ctx context.Context, h metainfo.Hash) {
+	t, ok := tcw.Client.Torrent(h)
+	if !ok {
+		return
+	}
+	// a private torrent's peers come from its own tracker only
+	if info := t.Info(); info != nil && info.Private != nil && *info.Private {
+		return
+	}
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for _, server := range tcw.DhtServers() {
+		done, stop, err := t.AnnounceToDht(server)
+		if err != nil {
+			continue
+		}
+		wg.Go(func() {
+			defer stop()
+			select {
+			case <-done:
+			case <-t.Closed():
+			case <-ctx.Done():
+			}
+		})
+	}
+}
+
+// FindPeers looks for a torrent's peers now: it tries the saved ones again and asks the DHT,
+// rather than waiting for the next announce. Asked again while a search is under way, it
+// doesn't start another.
+func (s *Service) FindPeers(h string) error {
+	t, ok := s.s.GetAllTorrents()[h]
+	if !ok {
+		return fmt.Errorf("no torrent %s", h)
+	}
+	s.mu.Lock()
+	delete(s.peersOffered, h)
+	s.mu.Unlock()
+	s.offerPeers(t)
+
+	d, ok := s.c.(dhtSearcher)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	searching := s.dhtSearches[h]
+	s.dhtSearches[h] = true
+	s.mu.Unlock()
+	if searching {
+		return nil
+	}
+	// starting one may look up the DHT's first nodes, so not even that is waited for
+	go func() {
+		ctx, cancel := context.WithTimeout(s.ctx, dhtSearchTime)
+		defer cancel()
+		d.SearchDHT(ctx, t.InfoHash())
+		s.mu.Lock()
+		delete(s.dhtSearches, h)
+		s.mu.Unlock()
+	}()
+	return nil
 }
 
 // offerPeersOnRead is the TorrentFS read-start callback: the torrent is about to need

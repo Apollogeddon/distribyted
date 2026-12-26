@@ -1,8 +1,10 @@
 package http
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -46,20 +48,24 @@ type downloadRow struct {
 }
 
 type cachedView struct {
-	ID, Name, Href string
-	Size           string
-	Pieces         string
-	Percent        int // of the cache's capacity
-	LastRead       string
-	FreeURL        string
-	FreeQuestion   string
+	ID, Href     string
+	Name         string // the library's title for the torrent, or its release name
+	Release      string // the release name, when Name is the library's
+	Size         string
+	Pieces       string
+	Percent      int // of the cache's capacity
+	LastRead     string
+	FreeURL      string
+	FreeQuestion string
 }
 
 func (v cachedView) Width() string { return fmt.Sprintf("width: %d%%", max(v.Percent, 1)) }
 
 func (p cachePage) Width() string { return fmt.Sprintf("width: %d%%", p.Percent) }
 
-func newCachePage(fc *torrent.PieceCache, ss *torrent.Stats, now time.Time) cachePage {
+// newCachePage lists the cache by torrent, under the names the library has for them
+// (torrentTitles).
+func newCachePage(fc *torrent.PieceCache, ss *torrent.Stats, titles map[string]libraryName, now time.Time) cachePage {
 	page := cachePage{Title: "Cache", Downloads: newDownloadsView(dfs.Fetched(), now), FirstByte: firstByteNote(dfs.FirstBytes())}
 	if fc == nil {
 		return page
@@ -85,12 +91,11 @@ func newCachePage(fc *torrent.PieceCache, ss *torrent.Stats, now time.Time) cach
 	}
 	for _, c := range u.Torrents {
 		v := cachedView{
-			ID:           "cached-" + c.Hash,
-			Name:         c.Name,
-			Size:         humanize.IBytes(uint64(c.Bytes)),
-			Pieces:       countOf(c.Pieces, "piece"),
-			FreeURL:      "/cache/torrents/" + c.Hash,
-			FreeQuestion: "Free the " + humanize.IBytes(uint64(c.Bytes)) + " “" + c.Name + "” has in the cache? Its pieces download again when it's next played.",
+			ID:      "cached-" + c.Hash,
+			Name:    c.Name,
+			Size:    humanize.IBytes(uint64(c.Bytes)),
+			Pieces:  countOf(c.Pieces, "piece"),
+			FreeURL: "/cache/torrents/" + c.Hash,
 		}
 		if info.Capacity > 0 {
 			v.Percent = int(min(c.Bytes*100/info.Capacity, 100))
@@ -101,8 +106,12 @@ func newCachePage(fc *torrent.PieceCache, ss *torrent.Stats, now time.Time) cach
 		if ss != nil {
 			if r := ss.GetRouteFromHash(c.Hash); r != "" {
 				v.Href = torrentHref(r, c.Hash)
+				if title := titles[torrentKey(path.Join("/", r, c.Name))].Title; title != "" {
+					v.Name, v.Release = title, c.Name
+				}
 			}
 		}
+		v.FreeQuestion = "Free the " + v.Size + " “" + v.Name + "” has in the cache? Its pieces download again when it's next played."
 		page.Torrents = append(page.Torrents, v)
 	}
 	if u.OtherPieces > 0 {
@@ -145,19 +154,19 @@ func roundDuration(d time.Duration) string {
 	return d.Round(100 * time.Millisecond).String()
 }
 
-var cachePageHandler = func(fc *torrent.PieceCache, ss *torrent.Stats) gin.HandlerFunc {
+var cachePageHandler = func(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		render(c, http.StatusOK, cacheView(newCachePage(fc, ss, time.Now())))
+		render(c, http.StatusOK, cacheView(newCachePage(fc, ss, torrentTitles(s), time.Now())))
 	}
 }
 
-var cacheListHandler = func(fc *torrent.PieceCache, ss *torrent.Stats) gin.HandlerFunc {
+var cacheListHandler = func(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		render(c, http.StatusOK, cacheList(newCachePage(fc, ss, time.Now())))
+		render(c, http.StatusOK, cacheList(newCachePage(fc, ss, torrentTitles(s), time.Now())))
 	}
 }
 
-var cacheFreeHandler = func(fc *torrent.PieceCache, ss *torrent.Stats) gin.HandlerFunc {
+var cacheFreeHandler = func(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		hash := strings.ToLower(c.Param("hash"))
 		var t dfs.Torrent
@@ -169,9 +178,10 @@ var cacheFreeHandler = func(fc *torrent.PieceCache, ss *torrent.Stats) gin.Handl
 			return
 		}
 		n := torrent.EvictFromCache(fc, t)
+		name := cmp.Or(torrentTitles(s)[torrentKey(path.Join("/", ss.GetRouteFromHash(hash), t.Name()))].Title, t.Name())
 		triggerEvents(c, map[string]any{
 			"cache-changed": true,
-			"toast":         toast{Level: "success", Message: "Freed " + countOf(n, "piece") + " of “" + t.Name() + "”."},
+			"toast":         toast{Level: "success", Message: "Freed " + countOf(n, "piece") + " of “" + name + "”."},
 		})
 		c.Status(http.StatusOK)
 	}

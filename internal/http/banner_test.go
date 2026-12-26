@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	dfs "github.com/Apollogeddon/distribyted/internal/fs"
+	dtorrent "github.com/Apollogeddon/distribyted/internal/torrent"
 )
 
 func stubBanner(t *testing.T, reads []dfs.ReadActivity, abandoned int) {
@@ -39,6 +40,23 @@ func TestBanner(t *testing.T) {
 	require.Len(t, items, 4)
 	require.Equal(t, "2 links still waiting for their torrents to load.", items[3].Message)
 	require.Equal(t, "/links?show=attention", items[3].Href)
+	require.Equal(t, "Show them", items[3].Action)
+
+	items = newBanner(now, now.Add(-time.Hour), func() []string { return []string{"/movies/a.mkv"} })
+	require.Equal(t, "1 link still waiting for its torrent to load.", items[3].Message)
+	require.Equal(t, "Show it", items[3].Action)
+}
+
+// A shared folder has nothing to copy until it has been read.
+func TestServersList_MagnetOnceKnown(t *testing.T) {
+	v := serverView{ServerInfo: dtorrent.ServerInfo{Name: "photos", State: "Reading", Peers: 1}, Level: "wait"}
+	body := renderToString(t, serversList(serversPage{Servers: []serverView{v}}))
+	require.Contains(t, body, "Reading")
+	require.Contains(t, body, "Not updated yet")
+	require.NotContains(t, body, "magnet-photos")
+
+	v.Magnet = "magnet:?xt=urn:btih:1"
+	require.Contains(t, renderToString(t, serversList(serversPage{Servers: []serverView{v}})), `value="magnet:?xt=urn:btih:1"`)
 }
 
 // Every page but the dashboard loads the banner, which comes from its own endpoint.

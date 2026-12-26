@@ -214,3 +214,16 @@ func TestFileHandler_SlowListingDoesNotBlockReads(t *testing.T) {
 	}
 	close(slow.release)
 }
+
+// Asking for the context of a call without a mount crashes on Windows.
+func TestFS_GetattrOnlyAsksForTheCallerOnceMounted(t *testing.T) {
+	f := NewFS(&mockFilesystem{files: map[string]*mockFile{"/test.txt": {size: 4}}}).(*FS)
+	require.False(t, f.mounted.Load())
+	stat := &fuse.Stat_t{Uid: 7, Gid: 7}
+	require.Zero(t, f.Getattr("/test.txt", stat, fhNone))
+	require.Zero(t, stat.Uid)
+	require.Zero(t, stat.Gid)
+
+	f.Init()
+	require.True(t, f.mounted.Load())
+}

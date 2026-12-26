@@ -10,7 +10,7 @@ import (
 	"github.com/Apollogeddon/distribyted/internal/torrent"
 )
 
-// The Servers page shows each folder distribyted shares as a torrent: its state, its
+// The Shared folders page shows each folder distribyted shares as a torrent: its state, its
 // magnet link to copy, and who is connected. The folder itself is set in the configuration
 // file, so it is shown, not edited.
 

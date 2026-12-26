@@ -71,7 +71,8 @@ func TestFilesReadinessDialog(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Contains(t, w.Header().Get("HX-Trigger-After-Swap"), "file-dialog")
 	body := w.Body.String()
-	require.Contains(t, body, "256 B of 1.0 KiB (25%)")
+	require.Contains(t, body, "256 B of 1.0 KiB")
+	require.Contains(t, body, ">25%<")
 	require.Contains(t, body, `aria-valuenow="25"`)
 	require.NotContains(t, body, `value="stop"`, "nothing to stop")
 

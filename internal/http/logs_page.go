@@ -15,7 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// The Logs page shows the newest lines of distribyted's JSON log, newest first, and checks
+// The Log page shows the newest lines of distribyted's JSON log, newest first, and checks
 // for new ones every few seconds. A level filter is part of the URL.
 
 const (

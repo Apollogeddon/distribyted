@@ -23,6 +23,8 @@ const (
 	pausedAfter = 5 * time.Second
 	// lowAhead is cached data ahead of play that's too little to ride out a lost swarm.
 	lowAhead = 16 << 20
+
+	noPeersLabel = "No peers"
 )
 
 type playingView struct {
@@ -162,13 +164,13 @@ func playingStatus(r dfs.ReadActivity, now time.Time) health {
 	end := r.Pos >= r.Size
 	switch {
 	case r.Waiting >= waitWarning:
-		reason := fmt.Sprintf("A read has waited %s for data.", r.Waiting.Round(time.Second))
+		reason := "Waiting for " + span(r.Waiting)
 		if r.Peers == 0 {
-			reason += " Its torrent has no peers left, so it can't download more."
+			reason += ", with no peers left"
 		}
-		return health{Level: "warn", Label: "Waiting for data", Reason: reason}
+		return health{Level: "warn", Label: "Waiting for data", Reason: reason + "."}
 	case r.Peers == 0 && !end && r.Ahead < lowAhead:
-		return health{Level: "warn", Label: "No peers", Reason: "Nothing more can download, so play will stop once what's cached runs out."}
+		return health{Level: "warn", Label: noPeersLabel, Reason: "Stops when the buffer runs out."}
 	case now.Sub(r.LastRead) >= pausedAfter:
 		return health{Level: "wait", Label: "Paused"}
 	}
