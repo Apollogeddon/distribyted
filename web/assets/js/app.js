@@ -1,5 +1,5 @@
-// Shared by every page, which Go renders: dialogs, the confirm dialog, toasts, the More
-// sheet on phones, the offline banner, the Add link form's file dropdown, and
+// Shared by every page, which Go renders: dialogs, the confirm dialog, toasts, the
+// offline banner, the Add link form's file dropdown, and
 // the glue between htmx responses and them. Pages need no other script.
 (function () {
     "use strict";
@@ -54,18 +54,6 @@
         setTimeout(function () { t.remove(); }, level === "error" ? 8000 : 4000);
     }
     D.toast = toast;
-
-    // the More sheet closes on a tap outside it, and when the window grows to show the sidebar
-    var more = document.getElementById("more-dialog");
-    if (more) {
-        more.addEventListener("click", function (e) {
-            var r = more.getBoundingClientRect();
-            if (e.target === more && e.clientY < r.top) more.close();
-        });
-        window.matchMedia("(min-width: 900px)").addEventListener("change", function (e) {
-            if (e.matches && more.open) more.close();
-        });
-    }
 
     var offline = {
         show: function () {

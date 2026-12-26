@@ -1,6 +1,7 @@
 package torrent
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/anacrolix/torrent"
+	"github.com/anacrolix/torrent/metainfo"
 
 	"github.com/Apollogeddon/distribyted/internal/fs"
 	dlog "github.com/Apollogeddon/distribyted/internal/log"
@@ -155,6 +157,57 @@ func (s *Service) offerPeers(t fs.Torrent) {
 	if len(pis) > 0 {
 		pa.AddPeers(pis)
 	}
+}
+
+// dhtAnnounceTime is long enough for a DHT search to have asked everyone close to the torrent.
+const dhtAnnounceTime = 2 * time.Minute
+
+// dhtSearcher is a client that can search the DHT for a torrent's peers.
+type dhtSearcher interface {
+	SearchDHT(h metainfo.Hash, within time.Duration)
+}
+
+// SearchDHT asks every DHT server for the torrent's peers, for at most within.
+func (tcw ClientWrapper) SearchDHT(h metainfo.Hash, within time.Duration) {
+	t, ok := tcw.Client.Torrent(h)
+	if !ok {
+		return
+	}
+	// a private torrent's peers come from its own tracker only
+	if info := t.Info(); info != nil && info.Private != nil && *info.Private {
+		return
+	}
+	for _, server := range tcw.DhtServers() {
+		done, stop, err := t.AnnounceToDht(server)
+		if err != nil {
+			continue
+		}
+		go func() {
+			defer stop()
+			select {
+			case <-done:
+			case <-t.Closed():
+			case <-time.After(within):
+			}
+		}()
+	}
+}
+
+// FindPeers looks for a torrent's peers now: it tries the saved ones again and asks the DHT,
+// rather than waiting for the next announce.
+func (s *Service) FindPeers(h string) error {
+	t, ok := s.s.GetAllTorrents()[h]
+	if !ok {
+		return fmt.Errorf("no torrent %s", h)
+	}
+	s.mu.Lock()
+	delete(s.peersOffered, h)
+	s.mu.Unlock()
+	s.offerPeers(t)
+	if d, ok := s.c.(dhtSearcher); ok {
+		d.SearchDHT(t.InfoHash(), dhtAnnounceTime)
+	}
+	return nil
 }
 
 // offerPeersOnRead is the TorrentFS read-start callback: the torrent is about to need

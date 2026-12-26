@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -41,6 +42,10 @@ type routesPage struct {
 	Sorts       []sortOption
 	// Shown and Total count the torrents matching Query, and all of them.
 	Shown, Total int
+	// Stuck are the first few torrents that have no peers, whatever the search; StuckTotal
+	// counts them all.
+	Stuck      []torrentView
+	StuckTotal int
 	// Names is every route a torrent can be added to: the configured ones and any that
 	// only exist because a torrent was added to them.
 	Names []string
@@ -74,6 +79,8 @@ type torrentView struct {
 	ID, DeleteURL     string
 	Href              string // the torrent's own page
 	Route, Name, Hash string
+	Library           libraryName
+	Stuck             bool // it has no peers
 	Down, Up          string
 	Peers, Seeders    int
 	PieceSize         string
@@ -84,6 +91,25 @@ type torrentView struct {
 	Pieces   []pieceSegment
 	Progress string
 	Health   health
+}
+
+// Title is what the library calls the torrent, or its own name.
+func (t torrentView) Title() string { return cmp.Or(t.Library.Title, t.Name) }
+
+// About is the line under the title: the release, and how much of it is linked.
+func (t torrentView) About() string {
+	var parts []string
+	if t.Library.Title != "" {
+		parts = append(parts, t.Name)
+	}
+	if t.Library.Files > 1 {
+		parts = append(parts, countOf(t.Library.Files, "file")+" linked")
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (t torrentView) DeleteQuestion() string {
+	return "Delete “" + t.Title() + "” from " + t.Route + "? Its files disappear from every mount, and links to them stop working."
 }
 
 type pieceSegment struct {
@@ -109,12 +135,13 @@ var pieceClasses = map[torrent.PieceStatus][2]string{
 }
 
 func newRoutesPage(conf *config.Root, ss *torrent.Stats) routesPage {
-	return newRoutesPageFor(conf, ss, "", "")
+	return newRoutesPageFor(conf, ss, nil, "", "")
 }
 
 // newRoutesPageFor lists the torrents whose name holds every word of query, ignoring case,
-// in the order sortBy names (routesSorts).
-func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, query, sortBy string) routesPage {
+// in the order sortBy names (routesSorts). titles are the names the library has for them
+// (torrentTitles).
+func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, titles map[string]libraryName, query, sortBy string) routesPage {
 	byName := map[string]*routeView{}
 	var names []string
 	add := func(name string) *routeView {
@@ -136,7 +163,9 @@ func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, query, sortBy string
 		for _, rs := range ss.RoutesStats() {
 			rv := add(rs.Name)
 			for _, ts := range rs.TorrentStats {
-				rv.Torrents = append(rv.Torrents, newTorrentView(rs.Name, ts))
+				tv := newTorrentView(rs.Name, ts)
+				tv.Library = titles[torrentKey(path.Join("/", rs.Name, ts.Name))]
+				rv.Torrents = append(rv.Torrents, tv)
 			}
 		}
 	}
@@ -146,7 +175,7 @@ func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, query, sortBy string
 	if !slices.ContainsFunc(routesSorts, func(o sortOption) bool { return o.Value == sortBy }) {
 		sortBy = routesSorts[0].Value
 	}
-	page := routesPage{Title: "Routes", Names: names, Query: query, Sort: sortBy}
+	page := routesPage{Title: "Library", Names: names, Query: query, Sort: sortBy}
 	page.TableURL = "/routes/table?" + url.Values{"q": {query}, "sort": {sortBy}}.Encode()
 	for _, o := range routesSorts {
 		o.Selected = o.Value == sortBy
@@ -159,8 +188,11 @@ func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, query, sortBy string
 		page.Total += rv.Total
 		var kept []torrentView
 		for _, t := range rv.Torrents {
-			if matchesWords(t.Name+" "+t.Hash, words) {
-				t.ID = fmt.Sprintf("torrent-%d-%s", i, t.Hash)
+			t.ID = fmt.Sprintf("torrent-%d-%s", i, t.Hash)
+			if t.Stuck {
+				page.Stuck = append(page.Stuck, t)
+			}
+			if matchesWords(t.Title()+" "+t.Name+" "+t.Hash, words) {
 				kept = append(kept, t)
 			}
 		}
@@ -173,7 +205,23 @@ func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, query, sortBy string
 		}
 		page.Routes = append(page.Routes, rv)
 	}
+	sortTorrents(page.Stuck, "newest")
+	page.StuckTotal = len(page.Stuck)
+	page.Stuck = page.Stuck[:min(maxStuck, page.StuckTotal)]
 	return page
+}
+
+// Summary says what is here, and how much of it needs a look.
+func (p routesPage) Summary() string {
+	out := countOf(p.Total, "torrent") + " in " + countOf(len(p.Names), "route")
+	switch p.StuckTotal {
+	case 0:
+	case 1:
+		out += ", 1 needs you"
+	default:
+		out += fmt.Sprintf(", %d need you", p.StuckTotal)
+	}
+	return out + "."
 }
 
 // Filtered reports whether a search is narrowing the list.
@@ -205,7 +253,7 @@ func sortTorrents(ts []torrentView, by string) {
 				return c
 			}
 		}
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		return strings.Compare(strings.ToLower(a.Title()), strings.ToLower(b.Title()))
 	})
 }
 
@@ -227,6 +275,7 @@ func newTorrentView(route string, ts *torrent.TorrentStats) torrentView {
 		Seeders:   ts.Seeders,
 		PieceSize: humanize.IBytes(uint64(max(ts.PieceSize, 0))),
 		age:       ts.AgeSeconds,
+		Stuck:     stuck(ts),
 	}
 	if ts.TimePassed > 0 {
 		tv.activity = float64(ts.DownloadedBytes+ts.UploadedBytes) / ts.TimePassed
@@ -298,18 +347,18 @@ func plural(n int) string {
 	return "s"
 }
 
-var routesHandler = func(conf *config.Root, ss *torrent.Stats) gin.HandlerFunc {
+var routesHandler = func(conf *config.Root, ss *torrent.Stats, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		render(c, http.StatusOK, routesView(newRoutesPageFor(conf, ss, c.Query("q"), c.Query("sort"))))
+		render(c, http.StatusOK, routesView(newRoutesPageFor(conf, ss, torrentTitles(s), c.Query("q"), c.Query("sort"))))
 	}
 }
 
 // routesTableHandler renders just the routes, which the page polls. The search form asks for
 // them with push set, and gets the page's own address back for the address bar, so a search
 // survives a reload.
-var routesTableHandler = func(conf *config.Root, ss *torrent.Stats) gin.HandlerFunc {
+var routesTableHandler = func(conf *config.Root, ss *torrent.Stats, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		page := newRoutesPageFor(conf, ss, c.Query("q"), c.Query("sort"))
+		page := newRoutesPageFor(conf, ss, torrentTitles(s), c.Query("q"), c.Query("sort"))
 		if c.Query("push") != "" {
 			c.Header("HX-Push-Url", "/routes?"+url.Values{"q": {page.Query}, "sort": {page.Sort}}.Encode())
 		}

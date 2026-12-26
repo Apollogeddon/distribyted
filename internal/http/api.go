@@ -21,6 +21,8 @@ type torrentService interface {
 	AddTorrentMetaInfo(r string, mi *metainfo.MetaInfo) error
 	RemoveFromHash(r, h string) error
 	RemoveFromHashOnly(h string) error
+	// FindPeers looks for a torrent's peers now.
+	FindPeers(h string) error
 	ListLinks() (map[string]string, error)
 	// RemoveLink deletes a link's persisted DB record directly, bypassing
 	// linkFs. Used only to reconcile a link whose ContainerFs entry is

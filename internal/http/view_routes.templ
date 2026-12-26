@@ -3,17 +3,18 @@ package http
 import "fmt"
 
 templ routesView(p routesPage) {
-	@page("Routes", "routes") {
-		@pageHeader("Routes", "Each route is a folder of torrents in every mount.") {
+	@page("Library", "routes") {
+		@pageHeader("Library", p.Summary()) {
 			<button type="button" class="btn btn-primary" data-open-dialog="add-magnet">
 				@icon("plus")
 				Add magnet
 			</button>
 		}
+		@subnav("routes")
 		<form class="filters" role="search" hx-get="/routes/table" hx-target="#routes" hx-swap="outerHTML" hx-trigger="input delay:300ms, change, submit" hx-sync="this:replace">
 			<input type="hidden" name="push" value="1"/>
 			<label class="sr-only" for="routes-q">Search torrents</label>
-			<input type="search" id="routes-q" name="q" value={ p.Query } class="input" placeholder="Search torrents" autocomplete="off" spellcheck="false"/>
+			<input type="search" id="routes-q" name="q" value={ p.Query } class="input" placeholder="Search your library" autocomplete="off" spellcheck="false"/>
 			<label class="sr-only" for="routes-sort">Sort by</label>
 			<select id="routes-sort" name="sort" class="input">
 				for _, o := range p.Sorts {
@@ -33,6 +34,25 @@ templ routesView(p routesPage) {
 // so a refresh can't move a button out from under a confirmation.
 templ routesTable(p routesPage) {
 	<section id="routes" class="stack" aria-label="Routes" hx-get={ p.TableURL } hx-trigger="every 2s [document.visibilityState === 'visible' && !document.querySelector('dialog[open]')], routes-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
+		if len(p.Stuck) > 0 {
+			<article class="card" aria-labelledby="stuck-title">
+				<header class="card-header">
+					<h2 id="stuck-title" class="needs-you">
+						@icon("triangle-alert")
+						Needs you
+					</h2>
+					<span class="card-meta">{ countOf(p.StuckTotal, "torrent") }</span>
+				</header>
+				<ul class="list">
+					for _, t := range p.Stuck {
+						@stuckRow(t)
+					}
+				</ul>
+				if p.StuckTotal > len(p.Stuck) {
+					<p class="card-more"><a href="/routes?sort=attention">Show all { fmt.Sprint(p.StuckTotal) }</a></p>
+				}
+			</article>
+		}
 		if p.Filtered() {
 			<p class="filter-count" role="status">{ fmt.Sprintf("%d of %s match “%s”", p.Shown, countOf(p.Total, "torrent"), p.Query) }</p>
 		}
@@ -72,10 +92,42 @@ templ routesTable(p routesPage) {
 	</section>
 }
 
+// stuckRow is a torrent nobody shares, with what can be done about it.
+templ stuckRow(t torrentView) {
+	<li class="stuck" id={ "stuck-" + t.ID }>
+		<div>
+			<p class="torrent-name"><a href={ templ.SafeURL(t.Href) }>{ t.Title() }</a></p>
+			<p class="health">
+				<span class="pill tone-warn">No peers</span>
+				<span class="health-text">Nobody connected is sharing it, so only what's cached will play.</span>
+			</p>
+		</div>
+		<div class="stuck-actions">
+			@findPeersButton(t)
+			<button type="button" class="btn btn-secondary danger" hx-delete={ t.DeleteURL } hx-swap="none" hx-confirm={ t.DeleteQuestion() } data-confirm-title="Delete torrent" data-confirm-label="Delete">
+				@icon("trash-2")
+				Delete
+				<span class="sr-only">{ t.Title() }</span>
+			</button>
+		</div>
+	</li>
+}
+
+templ findPeersButton(t torrentView) {
+	<button type="button" class="btn btn-secondary" hx-post={ t.Href + "/peers" } hx-swap="none" hx-disabled-elt="this">
+		@icon("users")
+		Look for peers
+		<span class="sr-only">{ "for " + t.Title() }</span>
+	</button>
+}
+
 templ torrentRow(t torrentView) {
 	<li class="torrent" id={ t.ID }>
 		<div class="torrent-main">
-			<p class="torrent-name"><a href={ templ.SafeURL(t.Href) }>{ t.Name }</a></p>
+			<p class="torrent-name"><a href={ templ.SafeURL(t.Href) }>{ t.Title() }</a></p>
+			if about := t.About(); about != "" {
+				<p class="torrent-meta release">{ about }</p>
+			}
 			if len(t.Pieces) > 0 {
 				<div class="pieces" role="img" aria-label={ t.Progress }>
 					for _, s := range t.Pieces {
@@ -116,8 +168,8 @@ templ torrentRow(t torrentView) {
 				<dd>{ fmt.Sprint(t.Peers) } <small>({ fmt.Sprint(t.Seeders) } seeding)</small></dd>
 			</div>
 		</dl>
-		<button type="button" class="btn-icon danger" hx-delete={ t.DeleteURL } hx-swap="none" hx-confirm={ "Delete “" + t.Name + "” from " + t.Route + "? Its files disappear from every mount, and links to them stop working." } data-confirm-title="Delete torrent" data-confirm-label="Delete" title="Delete">
-			<span class="sr-only">Delete { t.Name }</span>
+		<button type="button" class="btn-icon danger" hx-delete={ t.DeleteURL } hx-swap="none" hx-confirm={ t.DeleteQuestion() } data-confirm-title="Delete torrent" data-confirm-label="Delete" title="Delete">
+			<span class="sr-only">Delete { t.Title() }</span>
 			@icon("trash-2")
 		</button>
 	</li>

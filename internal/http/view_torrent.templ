@@ -6,7 +6,7 @@ templ torrentDetailView(p torrentPage) {
 	@page(p.Title, "routes") {
 		<nav class="crumbs" aria-label="Back">
 			<ol>
-				<li><a href="/routes">Routes</a></li>
+				<li><a href="/routes">Library</a></li>
 				if p.Torrent.Route != "" {
 					<li><span>{ p.Torrent.Route }</span></li>
 				}
@@ -15,11 +15,14 @@ templ torrentDetailView(p torrentPage) {
 		if p.Missing {
 			@pageHeader("Torrent", "")
 			@emptyState("folders") {
-				This torrent isn't in this route any more. <a href="/routes">Go to Routes</a>
+				This torrent isn't in this route any more. <a href="/routes">Go to your library</a>
 			}
 		} else {
-			@pageHeader(p.Torrent.Name, "Its files, how ready each is to play, the links that show them, and its peers.") {
+			@pageHeader(p.Torrent.Title(), p.Subtitle()) {
 				<div class="header-actions">
+					if p.Torrent.Stuck {
+						@findPeersButton(p.Torrent)
+					}
 					<button type="button" class="btn btn-secondary" hx-post={ p.PrepareURL } hx-swap="none">
 						@icon("download")
 						Start and end of every file
@@ -57,7 +60,7 @@ templ torrentDetailBody(p torrentPage) {
 	<div id="torrent-body" class="stack" hx-get={ p.BodyURL } hx-trigger="every 5s [document.visibilityState === 'visible' && !document.querySelector('dialog[open]')], torrent-changed from:body, cache-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
 		if p.Missing {
 			@emptyState("folders") {
-				This torrent isn't in this route any more. <a href="/routes">Go to Routes</a>
+				This torrent isn't in this route any more. <a href="/routes">Go to your library</a>
 			}
 		} else {
 			<section class="card torrent-summary" aria-label="Torrent">

@@ -1,35 +1,33 @@
 package http
 
+import "slices"
+
 // The page shell every signed-in page shares, and the small pieces most pages use. Pages
 // are typed Go components, compiled with templ (go generate) into view_*_templ.go.
 
 const htmxConfig = `{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}`
 
+// navItem is a place in the sidebar and the tabs. One with several pages opens the first, and
+// each of them shows the others (subnav).
 type navItem struct {
-	Key, Href, Label, Icon string
+	Label, Icon string
+	Pages       []navPage
 }
 
+type navPage struct {
+	Key, Href, Label string
+}
+
+// navItems are few enough to fit side by side on a phone.
 var navItems = []navItem{
-	{"dashboard", "/", "Dashboard", "layout-dashboard"},
-	{"routes", "/routes", "Routes", "folders"},
-	{"files", "/files", "Files", "folder-tree"},
-	{"links", "/links", "Links", "link"},
-	{"cache", "/cache", "Cache", "hard-drive"},
-	{"servers", "/servers", "Servers", "share-2"},
-	{"logs", "/logs", "Logs", "scroll-text"},
+	{"Dashboard", "layout-dashboard", []navPage{{"dashboard", "/", "Dashboard"}}},
+	{"Library", "folders", []navPage{{"routes", "/routes", "Torrents"}, {"files", "/files", "Files"}, {"links", "/links", "Links"}}},
+	{"Cache", "hard-drive", []navPage{{"cache", "/cache", "Cache"}}},
+	{"System", "scroll-text", []navPage{{"logs", "/logs", "Log"}, {"servers", "/servers", "Shared folders"}}},
 }
 
-// tabItems is how many of navItems the bottom tab bar on phones shows; the rest are under More.
-const tabItems = 4
-
-// underMore says whether the page is one the tab bar keeps under More.
-func underMore(active string) bool {
-	for _, item := range navItems[tabItems:] {
-		if item.Key == active {
-			return true
-		}
-	}
-	return false
+func (i navItem) has(key string) bool {
+	return slices.ContainsFunc(i.Pages, func(p navPage) bool { return p.Key == key })
 }
 
 // icon draws one of the Lucide icons in icons.go.
@@ -60,16 +58,31 @@ templ head(title string) {
 }
 
 // navLinks lists links to pages, marking the active one.
-templ navLinks(items []navItem, active string) {
-	for _, item := range items {
+templ navLinks(active string) {
+	for _, item := range navItems {
 		<li>
-			<a class="nav-link" href={ templ.SafeURL(item.Href) } if item.Key == active {
+			<a class="nav-link" href={ templ.SafeURL(item.Pages[0].Href) } if item.has(active) {
 				aria-current="page"
 			}>
 				@icon(item.Icon)
 				<span>{ item.Label }</span>
 			</a>
 		</li>
+	}
+}
+
+// subnav lists the pages that share the active one's place in the sidebar.
+templ subnav(active string) {
+	for _, item := range navItems {
+		if item.has(active) && len(item.Pages) > 1 {
+			<nav class="subnav" aria-label={ item.Label }>
+				for _, p := range item.Pages {
+					<a class="filter" href={ templ.SafeURL(p.Href) } if p.Key == active {
+						aria-current="page"
+					}>{ p.Label }</a>
+				}
+			</nav>
+		}
 	}
 }
 
@@ -98,7 +111,7 @@ templ page(title, active string) {
 					<a class="brand" href="/">@brandMark() distribyted</a>
 					<nav>
 						<ul class="nav">
-							@navLinks(navItems, active)
+							@navLinks(active)
 						</ul>
 					</nav>
 					<div class="sidebar-foot">
@@ -125,23 +138,9 @@ templ page(title, active string) {
 			</div>
 			<nav class="tabs" aria-label="Main">
 				<ul class="nav">
-					@navLinks(navItems[:tabItems], active)
-					<li>
-						<button type="button" class={ "nav-link", templ.KV("current", underMore(active)) } data-open-dialog="more-dialog" aria-haspopup="dialog">
-							@icon("ellipsis")
-							<span>More</span>
-						</button>
-					</li>
+					@navLinks(active)
 				</ul>
 			</nav>
-			<dialog id="more-dialog" class="sheet" aria-labelledby="more-title">
-				@dialogHead("more-title", "More")
-				<nav aria-labelledby="more-title">
-					<ul class="nav">
-						@navLinks(navItems[tabItems:], active)
-					</ul>
-				</nav>
-			</dialog>
 			<dialog id="confirm-dialog" class="small" aria-labelledby="confirm-title" aria-describedby="confirm-body">
 				<div class="dialog-head"><h2 id="confirm-title">Please confirm</h2></div>
 				<p id="confirm-body"></p>

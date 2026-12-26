@@ -4,7 +4,8 @@ import "fmt"
 
 templ filesView(p filesPage) {
 	@page("Files", "files") {
-		@pageHeader("Files", "Everything the mounts show: each route's torrents, and the folders and links you add.")
+		@pageHeader("Library", "Everything the mounts show: each route's torrents, and the folders and links you add.")
+		@subnav("files")
 		@filesList(p)
 		<dialog id="file-dialog" aria-labelledby="file-dialog-title">
 			<div id="file-dialog-body"></div>
@@ -69,7 +70,7 @@ templ fileRow(e fileView) {
 				}
 			</span>
 			if !e.Owned {
-				<span class="badge" title="Part of a torrent in a route. Manage it from Routes.">Torrent</span>
+				<span class="badge" title="Part of a torrent in a route. Manage it from Torrents.">Torrent</span>
 			}
 			if e.ReadinessURL != "" {
 				<button type="button" class={ "pill", "pill-button", templ.KV("tone-ok", e.Readiness == "ready"), templ.KV("tone-idle", e.Readiness != "ready") } hx-get={ e.ReadinessURL } hx-target="#file-dialog-body" hx-swap="innerHTML" title="How much of it is cached, and download it ahead">

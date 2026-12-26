@@ -36,6 +36,14 @@ type torrentPage struct {
 	DeleteQuestion                 string
 }
 
+// Subtitle is the release's own name when the page is titled by the library's.
+func (p torrentPage) Subtitle() string {
+	if p.Torrent.Library.Title != "" {
+		return p.Torrent.Name
+	}
+	return "Its files, how ready each is to play, the links that show them, and its peers."
+}
+
 type peerView struct {
 	ID, Addr, Client, Source string
 	Down, Up                 string
@@ -113,7 +121,8 @@ func newTorrentPage(ss *torrent.Stats, s torrentService, cfs containerFS, route,
 	page.Peers = newPeerViews(t)
 	if ts, err := ss.Stats(hash); err == nil {
 		page.Torrent = newTorrentView(route, ts)
-		page.Title = ts.Name
+		page.Torrent.Library = torrentTitles(s)[torrentKey(path.Join("/", route, ts.Name))]
+		page.Title = page.Torrent.Title()
 	} else {
 		page.Torrent = torrentView{Name: t.Name(), Route: route, Hash: hash}
 	}

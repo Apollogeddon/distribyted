@@ -75,6 +75,10 @@ func TestService_OfferPeers(t *testing.T) {
 		return len(tor.addedPeers()) == 4
 	}, time.Second, 10*time.Millisecond, "given again when a read starts later")
 
+	require.NoError(t, svc.FindPeers(hash.HexString()))
+	require.Len(t, tor.addedPeers(), 6, "given at once when someone asks")
+	require.Error(t, svc.FindPeers("0000"))
+
 	require.NoError(t, svc.RemoveFromHash("films", hash.HexString()))
 	require.Empty(t, db.LoadPeers(hash.HexString()), "forgotten with the torrent")
 }
