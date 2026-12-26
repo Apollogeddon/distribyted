@@ -15,9 +15,17 @@ type Slog struct {
 	// attrs are the handler's WithAttrs attributes, keys prefixed with their group
 	attrs []slog.Attr
 	group string
+	// repeats is shared by the handlers made from this one
+	repeats *repeats
 }
 
 var _ slog.Handler = &Slog{}
+
+// NewSlog returns the torrent client's handler logging to l, with the read failures it repeats
+// limited.
+func NewSlog(l zerolog.Logger) *Slog {
+	return &Slog{L: l, repeats: &repeats{seen: map[repeatKey]*repeat{}}}
+}
 
 // event starts an event at the zerolog level Torrent uses for the slog level.
 func (h *Slog) event(level slog.Level) *zerolog.Event {
@@ -43,10 +51,19 @@ func (h *Slog) Enabled(_ context.Context, level slog.Level) bool {
 	return h.L.GetLevel() <= want && zerolog.GlobalLevel() <= want
 }
 
-func (h *Slog) Handle(_ context.Context, r slog.Record) error {
+func (h *Slog) Handle(ctx context.Context, r slog.Record) error {
+	if !h.Enabled(ctx, r.Level) || h.repeats != nil && h.repeats.hold(h, r) {
+		return nil
+	}
+	h.write(r, 0)
+	return nil
+}
+
+// write logs r, saying how many like it were left out.
+func (h *Slog) write(r slog.Record, leftOut int) {
 	e := h.event(r.Level)
 	if !e.Enabled() {
-		return nil
+		return
 	}
 	if len(h.attrs) > 0 || r.NumAttrs() > 0 {
 		attrs := zerolog.Dict()
@@ -59,8 +76,10 @@ func (h *Slog) Handle(_ context.Context, r slog.Record) error {
 		})
 		e = e.Dict("attrs", attrs)
 	}
+	if leftOut > 0 {
+		e = e.Int("left_out", leftOut)
+	}
 	e.Msg(r.Message)
-	return nil
 }
 
 func (h *Slog) key(k string) string {

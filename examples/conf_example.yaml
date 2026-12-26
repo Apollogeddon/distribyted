@@ -93,9 +93,9 @@ fuse:
 log:
   path: ./distribyted-data/logs
 
-  # MaxBackups is the maximum number of old log files to retain.  The default
-  # is to retain all old log files (though MaxAge may still cause them to get
-  # deleted.)
+  # MaxBackups is the maximum number of old log files to retain. The default
+  # is 2, and older ones are deleted at the start. 0 retains all of them (though
+  # MaxAge may still cause them to get deleted.)
   max_backups: 2
 
   # MaxAge is the maximum number of days to retain old log files based on the
@@ -106,7 +106,7 @@ log:
   # max_age: 30
 
   # MaxSize is the maximum size in megabytes of the log file before it gets
-  # rotated. It defaults to 100 megabytes.
+  # rotated. It defaults to 50 megabytes, and 0 means 100.
   max_size: 50
 
   # debug: true

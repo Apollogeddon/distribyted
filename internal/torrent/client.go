@@ -68,7 +68,7 @@ func NewClient(st storage.ClientImpl, fis bep44.Store, cfg *config.TorrentGlobal
 	l := log.Logger.With().Str("component", "torrent-client").Logger()
 
 	// the client bridges its older Logger from Slogger, so both reach this handler
-	torrentCfg.Slogger = slog.New(&dlog.Slog{L: l})
+	torrentCfg.Slogger = slog.New(dlog.NewSlog(l))
 
 	torrentCfg.ConfigureAnacrolixDhtServer = func(cfg *dht.ServerConfig) {
 		cfg.Store = fis
