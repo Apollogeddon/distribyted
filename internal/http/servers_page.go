@@ -1,7 +1,9 @@
 package http
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/dustin/go-humanize"
@@ -26,6 +28,19 @@ type serverView struct {
 }
 
 var serverLevels = map[string]string{"Seeding": "ok", "Reading": "wait", "Updating": "wait", "Error": "error"}
+
+// countPeople is how many are connected to a shared folder, and how many have all of it.
+func countPeople(peers, seeds int) string {
+	if peers == 0 {
+		return "Nobody"
+	}
+	out := people(peers)
+	out = strings.ToUpper(out[:1]) + out[1:]
+	if seeds > 0 {
+		out += fmt.Sprintf(", %d with all of it", seeds)
+	}
+	return out
+}
 
 func newServersPage(tss []*torrent.Server) serversPage {
 	page := serversPage{Title: "Servers"}

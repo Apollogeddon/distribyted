@@ -89,7 +89,7 @@ var findPeersHandler = func(s torrentService) gin.HandlerFunc {
 			return
 		}
 		triggerEvents(c, map[string]any{
-			"toast": toast{Level: "success", Message: "Looking for peers. It can take a minute."},
+			"toast": toast{Level: "success", Message: "Looking for people sharing it. It can take a minute."},
 		})
 		c.Status(http.StatusOK)
 	}

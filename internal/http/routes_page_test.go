@@ -62,10 +62,10 @@ func TestRoutesPage_NoRoutes(t *testing.T) {
 	r, err := NewHandler(nil, dtorrent.NewStats(), nil, nil, nil, nil, "", routesConf(), "", nil)
 	require.NoError(t, err)
 	body := get(r, "/routes").Body.String()
-	require.Contains(t, body, "No routes yet")
+	require.Contains(t, body, "there isn't one yet")
 	require.Contains(t, body, "configuration file")
 	require.NotContains(t, body, "add-magnet")
-	require.NotContains(t, body, "Add magnet")
+	require.NotContains(t, body, "Add torrent")
 }
 
 func TestRoutesAdd(t *testing.T) {
@@ -84,9 +84,9 @@ func TestRoutesAdd(t *testing.T) {
 		name, route, magnet, wantError string
 	}{
 		{"not a magnet", "movies", "https://example.com/x.torrent", "Paste a magnet link"},
-		{"no route", "", "magnet:?xt=urn:btih:abc", "Choose a route."},
-		{"bad route", "../etc", "magnet:?xt=urn:btih:abc", "Choose a route."},
-		{"service error", "movies", "magnet:?xt=urn:btih:fails", "Couldn&#39;t add the magnet: timed out"},
+		{"no route", "", "magnet:?xt=urn:btih:abc", "Choose where to put it."},
+		{"bad route", "../etc", "magnet:?xt=urn:btih:abc", "Choose where to put it."},
+		{"service error", "movies", "magnet:?xt=urn:btih:fails", "Couldn&#39;t add it: timed out"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -158,7 +158,7 @@ func TestHTMXRequestWithoutSession(t *testing.T) {
 func TestTorrentView(t *testing.T) {
 	pending := newTorrentView("movies", &dtorrent.TorrentStats{Name: "a", Hash: "h", AgeSeconds: 60})
 	require.Equal(t, "wait", pending.Health.Level)
-	require.Equal(t, "Fetching metadata", pending.Health.Label)
+	require.Equal(t, "Getting its list of files", pending.Health.Label)
 	require.Empty(t, pending.Pieces)
 
 	ts := &dtorrent.TorrentStats{
@@ -183,22 +183,23 @@ func TestTorrentView(t *testing.T) {
 
 func TestTorrentHealth(t *testing.T) {
 	cases := []struct {
-		name          string
-		ts            dtorrent.TorrentStats
-		level, reason string
+		name                string
+		ts                  dtorrent.TorrentStats
+		level, reason, note string
 	}{
-		{"healthy", dtorrent.TorrentStats{Peers: 8, Seeders: 5, PieceSize: 1 << 20, AgeSeconds: 60}, "ok", ""},
-		{"still connecting", dtorrent.TorrentStats{AgeSeconds: 5, PieceSize: 1 << 20}, "wait", "Finding peers"},
-		{"no peers", dtorrent.TorrentStats{AgeSeconds: 60, PieceSize: 1 << 20}, "warn", "No peers are connected"},
-		{"one seeder", dtorrent.TorrentStats{Peers: 3, Seeders: 1, AgeSeconds: 60, PieceSize: 1 << 20}, "warn", "Only 1 seeder connected"},
-		{"large pieces are said, but healthy", dtorrent.TorrentStats{Peers: 8, Seeders: 5, AgeSeconds: 60, PieceSize: 16 << 20}, "ok", "Pieces are 16 MiB"},
-		{"no peers and large pieces", dtorrent.TorrentStats{AgeSeconds: 60, PieceSize: 16 << 20}, "warn", "No peers are connected, so nothing more can be downloaded. Pieces are 16 MiB"},
+		{"healthy", dtorrent.TorrentStats{Peers: 8, Seeders: 5, PieceSize: 1 << 20, AgeSeconds: 60}, "ok", "", ""},
+		{"still connecting", dtorrent.TorrentStats{AgeSeconds: 5, PieceSize: 1 << 20}, "wait", "finding people who share it", ""},
+		{"no peers", dtorrent.TorrentStats{AgeSeconds: 60, PieceSize: 1 << 20}, "warn", "Nobody is sharing it", ""},
+		{"one seeder", dtorrent.TorrentStats{Peers: 3, Seeders: 1, AgeSeconds: 60, PieceSize: 1 << 20}, "warn", "Only one person is sharing all of it", ""},
+		{"large pieces are said, but healthy", dtorrent.TorrentStats{Peers: 8, Seeders: 5, AgeSeconds: 60, PieceSize: 16 << 20}, "ok", "", "Pieces are 16 MiB"},
+		{"no peers and large pieces", dtorrent.TorrentStats{AgeSeconds: 60, PieceSize: 16 << 20}, "warn", "Nobody is sharing it, so no more of it can download.", "Pieces are 16 MiB"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := torrentHealth(&tc.ts)
 			require.Equal(t, tc.level, h.Level)
-			require.Contains(t, h.Reason, tc.reason)
+			require.Contains(t, h.Sentence(), tc.reason)
+			require.Contains(t, h.Note, tc.note)
 		})
 	}
 }

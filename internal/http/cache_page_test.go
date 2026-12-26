@@ -57,16 +57,16 @@ func TestCachePage(t *testing.T) {
 	require.NoError(t, err)
 	body := get(r, "/cache").Body.String()
 	require.Contains(t, body, "Dune")
-	require.Contains(t, body, "2.0 MiB · 50% of the cache")
-	require.Contains(t, body, "2 pieces")
+	require.Contains(t, body, "50% of the cache, in 2 pieces")
+	require.Contains(t, body, "2.0 MiB")
 	require.Contains(t, body, `href="/routes/radarr/torrents/`+duneHash+`"`)
-	require.Contains(t, body, "1000 B in 1 piece of torrents no longer loaded")
+	require.Contains(t, body, "1000 B in 1 piece of torrents you&#39;ve deleted")
 	require.Contains(t, get(r, "/").Body.String(), `href="/cache"`, "the dashboard links to it")
 
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/cache/torrents/"+duneHash, nil))
 	require.Equal(t, http.StatusOK, w.Code)
-	require.Contains(t, w.Header().Get("HX-Trigger"), "Freed 2 pieces")
+	require.Contains(t, w.Header().Get("HX-Trigger"), `Cleared \u201cDune\u201d from the cache.`)
 	require.NotContains(t, get(r, "/cache/list").Body.String(), "Dune")
 
 	w = httptest.NewRecorder()
@@ -90,7 +90,7 @@ func TestCachePage_LibraryTitles(t *testing.T) {
 	require.NoError(t, err)
 	body := get(r, "/cache/list").Body.String()
 	require.Contains(t, body, `>Dune (2021)</a>`)
-	require.Contains(t, body, `release">Dune.2021.1080p</p>`)
+	require.Contains(t, body, "Dune.2021.1080p")
 	require.Contains(t, body, "“Dune (2021)” has in the cache?")
 
 	w := httptest.NewRecorder()
@@ -110,7 +110,7 @@ func TestCachePage_DownloadsAndProtected(t *testing.T) {
 	r, err := NewHandler(pc, dtorrent.NewStats(), nil, nil, nil, nil, "", routesConf("radarr"), "", nil)
 	require.NoError(t, err)
 	body := get(r, "/cache/list").Body.String()
-	require.Contains(t, body, "Downloaded")
+	require.Contains(t, body, "What was downloaded, and why")
 	for _, why := range []string{"Read", "Linked into the library", "Next episode", "Prepared by hand"} {
 		require.Contains(t, body, why)
 	}

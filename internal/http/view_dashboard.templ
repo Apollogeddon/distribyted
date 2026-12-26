@@ -9,84 +9,76 @@ templ dashboardView(st dashboardStats) {
 	}
 }
 
-// dashboardStatsView is the dashboard, which refreshes every couple of seconds.
+// dashboardStatsView is the dashboard, which refreshes every couple of seconds. It answers in
+// order: is it streaming fine, does anything need me, and only then how fast it's going.
 templ dashboardStatsView(st dashboardStats) {
 	<div id="stats" class="dashboard" hx-get="/dashboard/stats" hx-trigger="every 2s [document.visibilityState === 'visible'], routes-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
-		<div class="dash-top">
-			<h1>Dashboard</h1>
-			<p class="verdict" role="status">
-				{ st.Verdict }
-				if st.Problem != "" {
-					<strong>{ st.Problem }</strong>
-				}
-			</p>
+		<h1 class="sr-only">Dashboard</h1>
+		<div role="status">
+			<p class={ "lead", templ.KV("lead-warn", st.Problem != "") }>{ st.Lead() }</p>
+			if st.Aside() != "" {
+				<p class="lead-more">{ st.Aside() }</p>
+			}
 		</div>
-		<section class="status-line" aria-label="Now">
-			<div class="status-item">
-				<p class="status-label">Download</p>
-				<p class="status-value">{ st.Down }</p>
-				if st.DownSpark != "" {
-					<svg class="spark down" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"><polyline points={ st.DownSpark } vector-effect="non-scaling-stroke"></polyline></svg>
-				}
-			</div>
-			<div class="status-item">
-				<p class="status-label">Upload</p>
-				<p class="status-value">{ st.Up }</p>
-				if st.UpSpark != "" {
-					<svg class="spark up" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"><polyline points={ st.UpSpark } vector-effect="non-scaling-stroke"></polyline></svg>
-				}
-			</div>
-			<div class="status-item">
-				<p class="status-label">Streams</p>
-				<p class="status-value">{ fmt.Sprint(st.Streams) }</p>
-				if st.Waiting > 0 {
-					<p class="status-note warn">{ fmt.Sprint(st.Waiting) } waiting for data</p>
-				} else {
-					<p class="status-note">None waiting</p>
-				}
-			</div>
-			<a class="status-item" href="/routes?sort=attention">
-				<p class="status-label">Torrents</p>
-				<p class="status-value">{ fmt.Sprint(st.Torrents) }</p>
-				if st.ShortOfPeers > 0 {
-					<p class="status-note go">{ fmt.Sprint(st.ShortOfPeers) } short of seeders</p>
-				} else if st.Torrents == 0 {
-					<p class="status-note go">None yet</p>
-				} else {
-					<p class="status-note go">All well seeded</p>
-				}
-			</a>
-			<a class="status-item" href="/links?show=attention">
-				<p class="status-label">Links</p>
-				<p class="status-value">{ fmt.Sprint(st.Links) }</p>
-				<p class="status-note go">{ st.LinksNote() }</p>
-			</a>
-			<a class="status-item" href="/cache">
-				<p class="status-label">Cache</p>
-				if st.HasCache {
-					<p class="status-value">{ fmt.Sprint(st.CachePercent) }%</p>
-					<p class="status-note go">{ st.CacheUsed } of { st.CacheCapacity }</p>
-					<div class="status-gauge" role="meter" aria-label="Piece cache used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ fmt.Sprint(st.CachePercent) }><span style={ st.CacheWidth() }></span></div>
-				} else {
-					<p class="status-value">Off</p>
-				}
-			</a>
-		</section>
 		if st.Empty() {
 			@firstTorrent(st.Routes)
 		} else {
-			@nowPlaying(st.Playing)
+			if len(st.Playing) > 0 {
+				@nowPlaying(st.Playing)
+			}
+			@needsYou(st)
 		}
 		<section class="card" aria-labelledby="speed-title">
 			<div class="card-header">
 				<h2 id="speed-title">Speed, last minute</h2>
 				<ul class="legend">
-					<li><span class="swatch down"></span> Download</li>
-					<li><span class="swatch up"></span> Upload</li>
+					<li><span class="swatch down"></span> Download { st.Down }</li>
+					<li><span class="swatch up"></span> Upload { st.Up }</li>
 				</ul>
 			</div>
 			@speedChart(st.Chart)
 		</section>
+	</div>
+}
+
+// needsYou is what someone has to look at, each with the one thing to do, then what's fine.
+templ needsYou(st dashboardStats) {
+	if len(st.Needs) > 0 {
+		<section class="card" aria-labelledby="needs-title">
+			<h2 id="needs-title" class="card-title needs-you">
+				@icon("triangle-alert")
+				Needs you
+			</h2>
+			<ul class="list">
+				for _, n := range st.Needs {
+					<li class="need">
+						<p>{ n.Text }</p>
+						if n.FindPeers != "" {
+							@lookAgainButton(n.FindPeers, n.About)
+						} else {
+							<a class="btn btn-secondary" href={ templ.SafeURL(n.Href) }>{ n.Action }</a>
+						}
+					</li>
+				}
+			</ul>
+		</section>
+	}
+	<div class="quiet">
+		<p>{ st.AllClear() }</p>
+		if n := st.MayPause; n > 0 {
+			<p>Few people are sharing <a href="/routes?sort=attention">{ countOf(n, "torrent") }</a>, so playing may pause.</p>
+		}
+		if n := st.LinksWaiting; n > 0 {
+			<p><a href="/links?show=attention">{ countOf(n, "link") }</a> will show once the torrents behind them load.</p>
+		}
+		<p>
+			You have <a href="/routes">{ countOf(st.Torrents, "torrent") }</a> and <a href="/links">{ countOf(st.Links, "link") }</a>.
+			if st.HasCache {
+				The <a href="/cache">cache</a> is { fmt.Sprint(st.CachePercent) }% full.
+			} else {
+				The <a href="/cache">cache</a> is off.
+			}
+		</p>
 	</div>
 }
 
@@ -96,72 +88,73 @@ templ firstTorrent(routes []string) {
 		<section class="card empty" aria-labelledby="first-title">
 			@icon("folders")
 			<h2 id="first-title">Add your first torrent</h2>
-			<p>Paste a magnet link and its files show in every mount. They download as they're played.</p>
+			<p>Paste a magnet link and its files show up like any others. They download as they're played.</p>
 			@addMagnetButton()
 		</section>
 	} else {
 		<section class="card empty" aria-labelledby="first-title">
 			@icon("folders")
-			<h2 id="first-title">Add your first route</h2>
-			<p>A route is a folder that torrents go in. Add one, such as <code>- name: films</code>, under <code>routes</code> in the configuration file, then restart distribyted.</p>
+			<h2 id="first-title">Make somewhere to put torrents</h2>
+			<p>
+				@addRouteHint()
+			</p>
 		</section>
 	}
 }
 
-// nowPlaying is the files being read now, as a player streams them, each on a rail that
-// shows what has played, what's cached ahead, and which parts of the file are cached.
+// nowPlaying is the files being read now, as a player streams them: where each is and how much
+// is ready ahead of it, in words, with a rail that shows the same.
 templ nowPlaying(ps []playingView) {
-	<section class="card" aria-labelledby="playing-title">
-		<div class="card-header">
-			<h2 id="playing-title">Now playing</h2>
-			if len(ps) > 0 {
-				<span class="card-meta">{ countOf(len(ps), "stream") }</span>
-			}
-		</div>
-		if len(ps) == 0 {
-			<p class="muted">Nothing is being read. A file shows here while a player streams it.</p>
-		} else {
-			<ul class="list">
-				for _, p := range ps {
-					<li class="stream" id={ p.ID }>
-						<div class="stream-head">
-							<div class="stream-title">
-								<p class="stream-name">{ p.Title }</p>
-								if p.Source != "" {
-									<p class="stream-source">{ p.Source }</p>
-								}
-							</div>
+	<section class="card" aria-label="Now playing">
+		<ul class="list">
+			for _, p := range ps {
+				<li class="stream" id={ p.ID }>
+					<div class="stream-head">
+						<h2 class="stream-name">
+							if p.TorrentHref != "" {
+								<a href={ templ.SafeURL(p.TorrentHref) }>{ p.Title }</a>
+							} else {
+								{ p.Title }
+							}
+						</h2>
+						if p.Status.Level != "ok" {
 							<span class={ "pill", "tone-" + p.Status.Level }>{ p.Status.Label }</span>
+						}
+					</div>
+					<div class="rail" role="img" aria-label={ p.Position + ". " + p.Buffer }>
+						<span class="rail-buffer" style={ p.BufferedWidth() }></span>
+						<span class="rail-played" style={ p.PlayedWidth() }></span>
+						<span class="rail-head" style={ p.HeadLeft() }></span>
+					</div>
+					<p class="stream-facts">
+						<span>{ p.Position }.</span>
+						{ p.Buffer }
+					</p>
+					if p.Status.Reason != "" {
+						<div class="stream-why">
+							<p>{ p.Status.Reason }</p>
+							if p.TorrentHref != "" {
+								@lookAgainButton(p.TorrentHref + "/peers", p.Title)
+							}
 						</div>
-						<div class="rail" role="img" aria-label={ p.Position + ", " + p.Buffer }>
-							<span class="rail-buffer" style={ p.BufferedWidth() }></span>
-							<span class="rail-played" style={ p.PlayedWidth() }></span>
-							<span class="rail-head" style={ p.HeadLeft() }></span>
-						</div>
+					}
+					@more("about-"+p.ID, "Details") {
+						if p.Source != "" {
+							<p class="release">{ p.Source }</p>
+						}
+						<p>{ p.Transfer }</p>
 						if len(p.Cached) > 0 {
-							<div class="cached-map" aria-hidden="true" title="Which parts of the file are cached">
+							<p>Parts of the file in the cache</p>
+							<div class="cached-map" aria-hidden="true">
 								for _, c := range p.Cached {
 									<i class={ templ.KV("on", c) }></i>
 								}
 							</div>
 						}
-						<p class="stream-facts">
-							<span>{ p.Position }</span>
-							<span>{ p.Buffer }</span>
-							<span>{ p.Transfer }</span>
-						</p>
-						if p.Status.Level == "warn" && p.Status.Reason != "" {
-							<p class="stream-why">
-								{ p.Status.Reason }
-								if p.TorrentHref != "" {
-									<a href={ templ.SafeURL(p.TorrentHref) }>Open the torrent</a>
-								}
-							</p>
-						}
-					</li>
-				}
-			</ul>
-		}
+					}
+				</li>
+			}
+		</ul>
 	</section>
 }
 

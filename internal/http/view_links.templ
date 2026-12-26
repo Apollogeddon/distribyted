@@ -7,7 +7,7 @@ import (
 
 templ linksView(p linksPage) {
 	@page("Links", "links") {
-		@sectionHeader("Library", "links", "A link shows a file at a second path, such as a film filed the way your library names it.") {
+		@sectionHeader("Library", "links", "A link shows a file in a second place, such as your library's own folders.") {
 			<button type="button" class="btn btn-primary" data-open-dialog="add-link">
 				@icon("plus")
 				Add link
@@ -54,29 +54,29 @@ templ linksList(p linksPage) {
 				<ul class="list">
 					for _, l := range p.Links {
 						<li class="link" id={ l.ID }>
-							<div>
-								<p class="link-target">
-									@icon("link")
-									{ l.NewPath }
-								</p>
-								<p class="link-source">
+							<details class="link-more" id={ l.ID + "-more" }>
+								<summary>
+									<span class="link-name">{ l.Name() }</span>
+									<span class="link-folder">{ l.Folder() }</span>
+									if l.State == "waiting" {
+										<span class="state state-wait">Waiting for its torrent to load.</span>
+									} else if l.State == "missing" {
+										<span class="state state-warn">Missing: the file it shows isn't there.</span>
+									}
+								</summary>
+								<div class="link-source">
 									if l.IsDir {
-										A folder made here
+										<p>A folder made here.</p>
 									} else if l.IsFile {
-										A file made here
+										<p>A file made here.</p>
 									} else {
-										<span>shows <a href={ templ.SafeURL(l.SourceHref) }>{ l.OldPath }</a></span>
+										<p>Shows <a href={ templ.SafeURL(l.SourceHref) }>{ l.OldPath }</a></p>
 									}
 									if l.Route != "" {
-										<span class="badge badge-accent" title="Route">{ l.Route }</span>
+										<p>From the { l.Route } torrents.</p>
 									}
-									if l.State == "waiting" {
-										<span class="pill tone-wait" title="It appears once its torrent loads.">Waiting for its torrent</span>
-									} else if l.State == "missing" {
-										<span class="pill tone-warn" title="Its path isn't in the mount, and it isn't waiting for a torrent.">Missing</span>
-									}
-								</p>
-							</div>
+								</div>
+							</details>
 							<button type="button" class="btn-icon danger" hx-delete={ l.DeleteURL } hx-swap="none" hx-confirm={ l.DeleteQuestion } data-confirm-title="Delete link" data-confirm-label="Delete" title="Delete">
 								<span class="sr-only">Delete { l.NewPath }</span>
 								@icon("trash-2")

@@ -36,14 +36,6 @@ type torrentPage struct {
 	DeleteQuestion                 string
 }
 
-// Subtitle is the release's own name when the page is titled by the library's.
-func (p torrentPage) Subtitle() string {
-	if p.Torrent.Library.Title != "" {
-		return p.Torrent.Name
-	}
-	return "Its files, how ready each is to play, the links that show them, and its peers."
-}
-
 type peerView struct {
 	ID, Addr, Client, Source string
 	Down, Up                 string
@@ -78,10 +70,20 @@ type torrentFileView struct {
 	ID, Name, Path string
 	Size           string
 	FolderHref     string // the folder it's in, on the Files page
-	// Readiness and ReadinessURL are as on the Files page; empty until the file is mounted.
+	// Readiness and ReadinessURL are as on the Files page, but for "part": it starts, and then
+	// needs what nobody is sharing. Both are empty until the file is mounted.
 	Readiness, ReadinessURL string
 	// LinkedFrom are the paths of the links that show the file, or a file inside it.
 	LinkedFrom []string
+}
+
+// Title is what the library calls the file, or its own name.
+func (f torrentFileView) Title() string {
+	if len(f.LinkedFrom) == 0 {
+		return f.Name
+	}
+	p := f.LinkedFrom[0]
+	return strings.TrimSuffix(path.Base(p), path.Ext(p))
 }
 
 type torrentFileInfo struct {
@@ -154,6 +156,10 @@ func newTorrentPage(ss *torrent.Stats, s torrentService, cfs containerFS, route,
 					v.Readiness, v.ReadinessURL = "cold", "/files/readiness?path="+url.QueryEscape(p)
 					if ready {
 						v.Readiness = "ready"
+						// nobody can send the rest of it
+						if r, ok := pf.Readiness(); ok && page.Torrent.Stuck && r.Cached < r.Size {
+							v.Readiness = "part"
+						}
 					}
 				}
 			}
@@ -197,7 +203,7 @@ var torrentPrepareHandler = func(ss *torrent.Stats, cfs containerFS) gin.Handler
 			t = ss.GetTorrentsInRoute(route)[hash]
 		}
 		if t == nil || cfs == nil {
-			c.String(http.StatusNotFound, "That torrent isn't in this route any more.")
+			c.String(http.StatusNotFound, "That torrent isn't here any more.")
 			return
 		}
 		n := 0

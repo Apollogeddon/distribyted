@@ -37,9 +37,9 @@ func linkStateTree(t *testing.T) (http.Handler, []string) {
 func TestLinksPage_States(t *testing.T) {
 	r, _ := linkStateTree(t)
 	body := get(r, "/links").Body.String()
-	require.Contains(t, body, "1 link waiting for its torrent · 1 missing from the mount.")
+	require.Contains(t, body, "1 link is waiting for its torrent to load. 1 link points to a file that isn&#39;t there.")
 	require.Contains(t, body, "Waiting for its torrent")
-	require.Contains(t, body, ">Missing<")
+	require.Contains(t, body, "Missing: the file it shows isn't there.")
 	require.Contains(t, body, "/movies/Dune.mkv")
 
 	// only the two that need attention

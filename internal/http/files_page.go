@@ -1,9 +1,11 @@
 package http
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/dustin/go-humanize"
@@ -32,9 +34,16 @@ type crumb struct {
 	Current             bool
 }
 
+// AllTorrents reports whether everything here is a torrent's, so none of it can be changed.
+func (p filesPage) AllTorrents() bool {
+	return !slices.ContainsFunc(p.Entries, func(e fileView) bool { return e.Owned })
+}
+
 type fileView struct {
-	ID               string
-	Name, Path       string
+	ID         string
+	Name, Path string
+	// LibraryName is what the library calls a torrent's file or folder, when that isn't Name.
+	LibraryName      string
 	IsDir, Owned     bool
 	Size             string
 	Href             string // a folder's page
@@ -47,6 +56,30 @@ type fileView struct {
 	// Readiness, for a torrent's file, is "ready" when a player can start it at once, else
 	// "cold"; ReadinessURL opens its readiness dialog.
 	Readiness, ReadinessURL string
+}
+
+// Label is the name to show first.
+func (v fileView) Label() string { return cmp.Or(v.LibraryName, v.Name) }
+
+// nameEntries gives the torrents' files and folders on the page the names the library has for
+// them.
+func nameEntries(page *filesPage, s torrentService) {
+	files, torrents := libraryNames(s), torrentTitles(s)
+	for i := range page.Entries {
+		e := &page.Entries[i]
+		if e.Owned {
+			continue
+		}
+		name := ""
+		if np, ok := files[e.Path]; ok {
+			name = path.Base(np)
+		} else if e.IsDir && path.Dir(path.Dir(e.Path)) == "/" && path.Dir(e.Path) != "/" {
+			name = torrents[torrentKey(e.Path)].Title
+		}
+		if name != e.Name {
+			e.LibraryName = name
+		}
+	}
 }
 
 func filesHref(p string) string {
@@ -115,17 +148,19 @@ func newFilesPage(cfs containerFS, conf *config.Root, p string) (filesPage, int)
 	return page, http.StatusOK
 }
 
-var filesPageHandler = func(cfs containerFS, conf *config.Root) gin.HandlerFunc {
+var filesPageHandler = func(cfs containerFS, conf *config.Root, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page, status := newFilesPage(cfs, conf, c.Query("path"))
+		nameEntries(&page, s)
 		render(c, status, filesView(page))
 	}
 }
 
-var filesListHandler = func(cfs containerFS, conf *config.Root) gin.HandlerFunc {
+var filesListHandler = func(cfs containerFS, conf *config.Root, s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// a folder that's gone still renders, as a message, so the page can say so
 		page, _ := newFilesPage(cfs, conf, c.Query("path"))
+		nameEntries(&page, s)
 		render(c, http.StatusOK, filesList(page))
 	}
 }

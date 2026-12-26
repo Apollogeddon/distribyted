@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anacrolix/torrent/metainfo"
 	"github.com/stretchr/testify/require"
 
 	dtorrent "github.com/Apollogeddon/distribyted/internal/torrent"
@@ -83,14 +84,16 @@ func TestServersPage(t *testing.T) {
 }
 
 func TestDashboard(t *testing.T) {
-	r, err := NewHandler(nil, dtorrent.NewStats(), nil, nil, nil, nil, "", routesConf(), "", nil)
+	ss := dtorrent.NewStats()
+	ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune"})
+	r, err := NewHandler(nil, ss, nil, nil, nil, nil, "", routesConf(), "", nil)
 	require.NoError(t, err)
 
 	w := get(r, "/")
 	require.Equal(t, http.StatusOK, w.Code)
 	body := w.Body.String()
 	require.Contains(t, body, `<svg viewBox="0 0 300 100"`, "the chart is drawn on the server")
-	require.Contains(t, body, ">Off<", "no cache configured")
+	require.Contains(t, body, ">cache</a> is off.", "no cache configured")
 	require.Contains(t, body, "Nothing is playing.")
 	for _, gone := range []string{"jquery", "handlebars", "toastr", "bootstrap", "common.js", "Chart.min.js", "sleek", "materialdesignicons"} {
 		require.NotContains(t, body, gone)

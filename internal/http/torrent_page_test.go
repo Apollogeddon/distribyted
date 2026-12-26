@@ -49,8 +49,9 @@ func TestTorrentPage(t *testing.T) {
 	require.Contains(t, body, "4.0 GiB")
 	require.Contains(t, body, "/movies/Dune (2021)/Dune (2021).mkv")
 	require.Contains(t, body, "Ready to play")
-	require.Contains(t, body, "Not linked", "the sample isn't in the library")
+	require.Contains(t, body, "not in your library", "the sample isn't in the library")
 	require.Contains(t, body, "1 of 2 files")
+	require.Contains(t, body, `>Dune (2021)</a>`, "a file goes by its name in the library")
 	require.Contains(t, body, `hx-get="/files/readiness?path=%2Fradarr%2FDune%2Fdune.mkv"`)
 
 	// the Routes list links to it
@@ -58,8 +59,8 @@ func TestTorrentPage(t *testing.T) {
 
 	w = get(r, "/routes/sonarr/torrents/"+duneHash)
 	require.Equal(t, 404, w.Code)
-	require.Contains(t, w.Body.String(), "isn't in this route any more")
-	require.Contains(t, get(r, "/routes/sonarr/torrents/"+duneHash+"/body").Body.String(), "isn't in this route any more")
+	require.Contains(t, w.Body.String(), "isn't here any more")
+	require.Contains(t, get(r, "/routes/sonarr/torrents/"+duneHash+"/body").Body.String(), "isn't here any more")
 }
 
 // A torrent's page lists its peers in full, and acts on the whole torrent.
@@ -101,6 +102,7 @@ func TestTorrentPage_PeersAndActions(t *testing.T) {
 	require.Contains(t, body, "42%")
 	require.Contains(t, body, "3.0 MiB/s")
 	require.Contains(t, body, "2 connected peers")
+	require.Contains(t, body, `<details class="more" id="torrent-details">`, "closed until it's asked for")
 	require.Contains(t, body, "magnet:?xt=urn:btih:"+duneHash)
 
 	w := httptest.NewRecorder()

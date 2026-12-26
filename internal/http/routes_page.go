@@ -84,6 +84,8 @@ type torrentView struct {
 	Down, Up          string
 	Peers, Seeders    int
 	PieceSize         string
+	// bytes a second each way
+	down, up float64
 	// for sorting: bytes a second moved, and seconds since added
 	activity float64
 	age      float64
@@ -91,33 +93,55 @@ type torrentView struct {
 	Pieces   []pieceSegment
 	Progress string
 	Health   health
+	started  bool // some of it is here
 }
 
 // Title is what the library calls the torrent, or its own name.
 func (t torrentView) Title() string { return cmp.Or(t.Library.Title, t.Name) }
 
-// About is the line under the title: the release, and how much of it is linked.
-func (t torrentView) About() string {
-	var parts []string
-	if t.Library.Title != "" {
-		parts = append(parts, t.Name)
+// activeRate is the least that counts as downloading or sharing: keeping in touch with others
+// takes a little all the time.
+const activeRate = 1 << 10
+
+// Speed is what's moving, or "" when nothing much is.
+func (t torrentView) Speed() string {
+	switch {
+	case t.down >= activeRate:
+		return "Downloading " + t.Down
+	case t.up >= activeRate:
+		return "Sharing " + t.Up
 	}
-	if t.Library.Files > 1 {
-		parts = append(parts, countOf(t.Library.Files, "file")+" linked")
+	return ""
+}
+
+// Status is how the torrent is, in a sentence.
+func (t torrentView) Status() string {
+	if t.Stuck {
+		return t.StuckReason()
 	}
-	return strings.Join(parts, " · ")
+	return t.Health.Sentence()
+}
+
+func (t torrentView) StatusLevel() string {
+	if t.Stuck {
+		return "warn"
+	}
+	return t.Health.Level
 }
 
 func (t torrentView) DeleteQuestion() string {
 	return "Delete “" + t.Title() + "” from " + t.Route + "? Its files disappear from every mount, and links to them stop working."
 }
 
-// StuckReason says what having no peers means for the torrent.
+// StuckReason says what having nobody share it means for the torrent.
 func (t torrentView) StuckReason() string {
-	if len(t.Pieces) == 0 {
-		return "Nobody has sent its file list yet, so none of it can play."
+	switch {
+	case len(t.Pieces) == 0:
+		return "Nobody has sent its list of files yet, so it can't play."
+	case !t.started:
+		return "Nobody is sharing it, so it can't play yet."
 	}
-	return "Nobody connected is sharing it, so only what's cached will play."
+	return "Nobody is sharing it, so only what's already here will play."
 }
 
 // attention orders torrents for the attention sort: those nobody shares, then by health.
@@ -134,12 +158,21 @@ type pieceSegment struct {
 	Label string
 }
 
-// health is a torrent's state as one word and, when it isn't fine, the reason, which the
-// page shows next to it rather than only in a tooltip.
+// health is a torrent's or a stream's state: a word or two and, when it isn't fine, the reason.
 type health struct {
 	Level  string // ok, wait or warn
 	Label  string
 	Reason string
+	// Note is something worth knowing that isn't a fault.
+	Note string
+}
+
+// Sentence is the reason when there's something wrong, and the state when there isn't.
+func (h health) Sentence() string {
+	if h.Level == "warn" && h.Reason != "" {
+		return h.Reason
+	}
+	return h.Label + "."
 }
 
 var pieceClasses = map[torrent.PieceStatus][2]string{
@@ -232,19 +265,6 @@ func newRoutesPageFor(conf *config.Root, ss *torrent.Stats, titles map[string]li
 	return page
 }
 
-// Summary says what is here, and how much of it needs a look.
-func (p routesPage) Summary() string {
-	out := countOf(p.Total, "torrent") + " in " + countOf(len(p.Names), "route")
-	switch p.StuckTotal {
-	case 0:
-	case 1:
-		out += ", 1 needs you"
-	default:
-		out += fmt.Sprintf(", %d need you", p.StuckTotal)
-	}
-	return out + "."
-}
-
 // Filtered reports whether a search is narrowing the list.
 func (p routesPage) Filtered() bool { return p.Query != "" }
 
@@ -294,11 +314,12 @@ func newTorrentView(route string, ts *torrent.TorrentStats) torrentView {
 		Stuck:     stuck(ts),
 	}
 	if ts.TimePassed > 0 {
-		tv.activity = float64(ts.DownloadedBytes+ts.UploadedBytes) / ts.TimePassed
+		tv.down, tv.up = float64(ts.DownloadedBytes)/ts.TimePassed, float64(ts.UploadedBytes)/ts.TimePassed
+		tv.activity = tv.down + tv.up
 	}
 
 	if ts.TotalPieces == 0 || len(ts.PieceChunks) == 0 {
-		tv.Health = health{Level: "wait", Label: "Fetching metadata", Reason: "Waiting for a peer to send the torrent's file list."}
+		tv.Health = health{Level: "wait", Label: "Getting its list of files"}
 		return tv
 	}
 
@@ -311,6 +332,7 @@ func newTorrentView(route string, ts *torrent.TorrentStats) torrentView {
 		if c.Status == torrent.Complete {
 			complete += c.NumPieces
 		}
+		tv.started = tv.started || c.Status == torrent.Complete || c.Status == torrent.Partial
 		tv.Pieces = append(tv.Pieces, pieceSegment{
 			Class: cls[0],
 			Width: fmt.Sprintf("%.4f%%", float64(c.NumPieces)*100/float64(ts.TotalPieces)),
@@ -321,32 +343,35 @@ func newTorrentView(route string, ts *torrent.TorrentStats) torrentView {
 	tv.Progress = fmt.Sprintf("%d%% · %s of %s pieces", complete*100/ts.TotalPieces,
 		humanize.Comma(int64(complete)), humanize.Comma(int64(ts.TotalPieces)))
 
+	if complete == ts.TotalPieces {
+		// it plays whoever is sharing it
+		tv.Stuck = false
+		tv.Health = health{Level: "ok", Label: "Ready to play, as all of it is here"}
+		return tv
+	}
 	tv.Health = torrentHealth(ts)
 	return tv
 }
 
-// torrentHealth is a torrent's swarm health. Large pieces are a fact about the torrent, not a
-// fault in its swarm: they're said, but don't make it need attention.
+// torrentHealth is how well a torrent is shared. Large pieces are a fact about the torrent, not a
+// fault in who shares it: they're noted, but don't make it need attention.
 func torrentHealth(ts *torrent.TorrentStats) health {
-	var note string
-	if ts.PieceSize > largePiece {
-		note = fmt.Sprintf("Pieces are %s, so the first read of each part of a file waits longer. 1 MiB or less starts faster.", humanize.IBytes(uint64(ts.PieceSize)))
-	}
+	h := health{Level: "ok", Label: "Ready to stream"}
 	settled := time.Duration(ts.AgeSeconds*float64(time.Second)) >= seederGrace
-	var problem string
 	switch {
-	case settled && ts.Peers == 0:
-		problem = "No peers are connected, so nothing more can be downloaded."
-	case settled && ts.Seeders < 2:
-		problem = fmt.Sprintf("Only %d seeder%s connected, so reads may be slow.", ts.Seeders, plural(ts.Seeders))
-	}
-	switch {
-	case problem != "":
-		return health{Level: "warn", Label: "Needs attention", Reason: strings.TrimSpace(problem + " " + note)}
 	case !settled && ts.Seeders < 2:
-		return health{Level: "wait", Label: "Connecting", Reason: "Finding peers for this torrent."}
+		h = health{Level: "wait", Label: "Just added, and finding people who share it"}
+	case settled && ts.Peers == 0:
+		h = health{Level: "warn", Label: "Nobody shares it", Reason: "Nobody is sharing it, so no more of it can download."}
+	case ts.Seeders == 0:
+		h = health{Level: "warn", Label: "May pause", Reason: "Nobody is sharing all of it, so it may pause."}
+	case ts.Seeders == 1:
+		h = health{Level: "warn", Label: "May pause", Reason: "Only one person is sharing all of it, so it may pause."}
 	}
-	return health{Level: "ok", Label: "Healthy", Reason: note}
+	if ts.PieceSize > largePiece {
+		h.Note = fmt.Sprintf("Pieces are %s, so the first read of each part of a file waits longer. 1 MiB or less starts faster.", humanize.IBytes(uint64(ts.PieceSize)))
+	}
+	return h
 }
 
 func rate(bytes int64, seconds float64) string {
@@ -409,18 +434,18 @@ var routesAddHandler = func(conf *config.Root, ss *torrent.Stats, s torrentServi
 			fail("Paste a magnet link: it starts with magnet:?")
 			return
 		case config.ValidateRouteName(form.Route) != nil:
-			fail("Choose a route.")
+			fail("Choose where to put it.")
 			return
 		}
 		if err := s.AddMagnet(form.Route, form.Magnet); err != nil {
-			fail("Couldn't add the magnet: " + err.Error())
+			fail("Couldn't add it: " + err.Error())
 			return
 		}
 
 		triggerEvents(c, map[string]any{
 			"routes-changed": true,
 			"close-dialog":   "add-magnet",
-			"toast":          toast{Level: "success", Message: "Magnet added to " + form.Route + "."},
+			"toast":          toast{Level: "success", Message: "Added to " + form.Route + "."},
 		})
 		render(c, http.StatusOK, magnetFormView(addMagnetForm{Names: form.Names, Route: form.Route}))
 	}

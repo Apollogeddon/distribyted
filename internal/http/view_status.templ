@@ -1,10 +1,8 @@
 package http
 
-import "fmt"
-
 templ serversView(p serversPage) {
 	@page("Shared folders", "servers") {
-		@sectionHeader("System", "servers", "Folders on this machine shared as torrents. Each one's magnet link follows its contents.")
+		@sectionHeader("System", "servers", "Folders on this machine that others can download with a magnet link.")
 		@serversList(p)
 	}
 }
@@ -33,7 +31,7 @@ templ serversList(p serversPage) {
 								}
 							</dd>
 						</div>
-						<div><dt>Peers</dt><dd>{ fmt.Sprint(s.Peers) } <span class="kpi-sub">({ fmt.Sprint(s.Seeds) } seeding)</span></dd></div>
+						<div><dt>Connected</dt><dd>{ countPeople(s.Peers, s.Seeds) }</dd></div>
 					</dl>
 					<div class="field">
 						<label for={ "magnet-" + s.Name }>Magnet link</label>
@@ -59,7 +57,7 @@ templ serversList(p serversPage) {
 
 templ logsView(p logsPage) {
 	@page("Log", "logs") {
-		@sectionHeader("System", "logs", "The newest log entries first. New ones appear as they're written.")
+		@sectionHeader("System", "logs", "What distribyted has been doing, newest first.")
 		<form class="filters" role="search" hx-get="/logs/list" hx-include="#logs-level" hx-target="#logs" hx-swap="outerHTML" hx-trigger="input delay:300ms, submit" hx-sync="this:replace">
 			<input type="hidden" name="push" value="1"/>
 			<label class="sr-only" for="logs-q">Search the log</label>

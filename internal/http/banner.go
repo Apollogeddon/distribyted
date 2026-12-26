@@ -43,13 +43,13 @@ func newBanner(now, started time.Time, waitingLinks func() []string) []bannerIte
 		case r.Waiting >= stuckRead:
 			items = append(items, bannerItem{
 				Level:   "warn",
-				Message: fmt.Sprintf("“%s” has waited %s for data.", name, r.Waiting.Round(time.Second)),
+				Message: fmt.Sprintf("“%s” has waited %s for data.", name, span(r.Waiting)),
 				Href:    "/", Action: "See what's playing",
 			})
-		case r.Peers == 0 && r.Pos < r.Size && r.Ahead < lowAhead && now.Sub(r.LastRead) < pausedAfter:
+		case r.Peers == 0 && !restCached(r) && r.Ahead < lowAhead && now.Sub(r.LastRead) < pausedAfter:
 			items = append(items, bannerItem{
 				Level:   "warn",
-				Message: fmt.Sprintf("“%s” is playing, but its torrent has no peers left.", name),
+				Message: fmt.Sprintf("“%s” is playing, but nobody is sharing it now.", name),
 				Href:    "/", Action: "See what's playing",
 			})
 		}
@@ -57,8 +57,8 @@ func newBanner(now, started time.Time, waitingLinks func() []string) []bannerIte
 	if n := abandonedSince(now.Add(-abandonedWindow)); n > 0 {
 		items = append(items, bannerItem{
 			Level:   "warn",
-			Message: fmt.Sprintf("%s gave up waiting for data in the last hour.", countOf(n, "read")),
-			Href:    "/logs?level=error", Action: "See the errors",
+			Message: gaveUp(n),
+			Href:    "/logs?level=error", Action: "See what happened",
 		})
 	}
 	if waitingLinks != nil && now.Sub(started) >= linksSettle {
@@ -71,6 +71,19 @@ func newBanner(now, started time.Time, waitingLinks func() []string) []bannerIte
 		}
 	}
 	return items
+}
+
+// gaveUp says how many reads stopped waiting in the last hour. A read is a player's or any
+// other app's, which can't be told apart.
+func gaveUp(n int) string {
+	times := countOf(n, "time")
+	switch n {
+	case 1:
+		times = "once"
+	case 2:
+		times = "twice"
+	}
+	return "A player or another app gave up waiting for data " + times + " in the last hour."
 }
 
 var bannerHandler = func(started time.Time, waitingLinks func() []string) gin.HandlerFunc {

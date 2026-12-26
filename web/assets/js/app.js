@@ -195,6 +195,13 @@
 
     if (!window.htmx) return;
 
+    // the server doesn't know which details are open, so a refresh would close them
+    if (window.Idiomorph) {
+        window.Idiomorph.defaults.callbacks.beforeAttributeUpdated = function (name, node) {
+            return !(name === "open" && node.tagName === "DETAILS");
+        };
+    }
+
     document.body.addEventListener("htmx:confirm", function (e) {
         if (!e.detail.question) return;
         e.preventDefault();

@@ -181,7 +181,9 @@ templ sectionHeader(title, active, subtitle string) {
 	<div class="page-header section-header">
 		<h1>{ title }</h1>
 		@subnav(active)
-		<p>{ subtitle }</p>
+		if subtitle != "" {
+			<p>{ subtitle }</p>
+		}
 		{ children... }
 	</div>
 }
@@ -194,6 +196,22 @@ templ notFoundView() {
 			There's nothing at this address. <a href="/">Go to the dashboard</a>
 		}
 	}
+}
+
+// more is what most people don't need, closed until it's asked for. A refresh leaves it as it
+// was (app.js), so id has to be the same from one to the next.
+templ more(id, label string) {
+	<details class="more" id={ id }>
+		<summary>{ label }</summary>
+		<div class="more-body">
+			{ children... }
+		</div>
+	</details>
+}
+
+// stateLine is how something is in a sentence, with its health as a colour beside it.
+templ stateLine(level, text string) {
+	<p class={ "state", "state-" + level }>{ text }</p>
 }
 
 // dialogHead is a dialog's title and close button. id names the title for aria-labelledby.

@@ -4,7 +4,7 @@ import "fmt"
 
 templ filesView(p filesPage) {
 	@page("Files", "files") {
-		@sectionHeader("Library", "files", "Everything the mounts show: each route's torrents, and the folders and links you add.")
+		@sectionHeader("Library", "files", "Everything your player and other apps see: your torrents' files, and the folders and links you add.")
 		@filesList(p)
 		<dialog id="file-dialog" aria-labelledby="file-dialog-title">
 			<div id="file-dialog-body"></div>
@@ -45,10 +45,13 @@ templ filesList(p filesPage) {
 				This folder is empty.
 			}
 		} else {
+			if p.AllTorrents() {
+				<p class="filter-count">These come from your torrents, so <a href="/routes">manage them there</a>.</p>
+			}
 			<div class="card">
 				<ul class="list">
 					for _, e := range p.Entries {
-						@fileRow(e)
+						@fileRow(e, !p.AllTorrents())
 					}
 				</ul>
 			</div>
@@ -56,33 +59,41 @@ templ filesList(p filesPage) {
 	</section>
 }
 
-templ fileRow(e fileView) {
+// fileRow is a file or folder. source says that it's a torrent's, when others in the list aren't.
+templ fileRow(e fileView, source bool) {
 	<li class="file" id={ e.ID }>
-		<div class="file-name">
-			<span class="file-label">
-				if e.IsDir {
-					@icon("folder", "folder")
-					<a href={ templ.SafeURL(e.Href) } hx-get={ e.ListURL } hx-target="#files-view" hx-swap="outerHTML" hx-push-url={ e.Href }>{ e.Name }</a>
-				} else {
-					@icon("file")
-					<span>{ e.Name }</span>
-				}
-			</span>
-			if !e.Owned {
-				<span class="badge" title="Part of a torrent in a route. Manage it from Torrents.">Torrent</span>
+		<div class="file-label">
+			if e.IsDir {
+				@icon("folder")
+			} else {
+				@icon("file")
 			}
-			if e.ReadinessURL != "" {
-				<button type="button" class={ "pill", "pill-button", templ.KV("tone-ok", e.Readiness == "ready"), templ.KV("tone-idle", e.Readiness != "ready") } hx-get={ e.ReadinessURL } hx-target="#file-dialog-body" hx-swap="innerHTML" title="How much of it is cached, and download it ahead">
-					if e.Readiness == "ready" {
-						Ready to play
+			<div>
+				<p class="file-title">
+					if e.IsDir {
+						<a href={ templ.SafeURL(e.Href) } hx-get={ e.ListURL } hx-target="#files-view" hx-swap="outerHTML" hx-push-url={ e.Href }>{ e.Label() }</a>
 					} else {
-						Not cached
+						{ e.Label() }
 					}
-					<span class="sr-only">: { e.Name }</span>
-				</button>
-			}
+				</p>
+				if e.LibraryName != "" {
+					<p class="file-about">{ e.Name }</p>
+				}
+				if e.Size != "" || source && !e.Owned {
+					<p class="file-about">
+						if e.Size != "" {
+							<span>{ e.Size }</span>
+						}
+						if source && !e.Owned {
+							<span title="Manage it from Torrents">From your torrents</span>
+						}
+					</p>
+				}
+			</div>
 		</div>
-		<span class="file-size">{ e.Size }</span>
+		if e.ReadinessURL != "" {
+			@readinessButton(e.Readiness, e.ReadinessURL, e.Name)
+		}
 		<div class="file-actions">
 			if e.Download != "" {
 				<a class="btn-icon" href={ templ.SafeURL(e.Download) } download title="Download">
@@ -141,43 +152,32 @@ templ readinessDialog(v readinessView) {
 			<p>“{ v.Name }” isn't a torrent's file any more.</p>
 		} else {
 			<p class="readiness-name">{ v.Name }</p>
-			<p>
-				if v.Ready {
-					<span class="pill tone-ok">Ready to play</span>
-				} else if v.Preparing {
-					<span class="pill tone-wait">Downloading ahead</span>
-				} else {
-					<span class="pill tone-idle">Not cached</span>
-				}
-			</p>
-			<dl class="facts">
-				<div>
-					<dt>Start</dt>
-					<dd>{ cachedWord(v.Start) }</dd>
-				</div>
-				<div>
-					<dt>End</dt>
-					<dd>{ cachedWord(v.End) }</dd>
-				</div>
-				<div>
-					<dt>Cached</dt>
-					<dd>{ v.Cached } of { v.Size } ({ fmt.Sprint(v.Percent) }%)</dd>
-				</div>
-				<div>
-					<dt>Peers</dt>
-					<dd>{ fmt.Sprint(v.Peers) }</dd>
-				</div>
-				if v.Asked != "" {
-					<div>
-						<dt>Asked for</dt>
-						<dd>{ v.Asked }</dd>
-					</div>
-				}
-			</dl>
-			<div class="meter meter-ok" role="progressbar" aria-label="Cached" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ fmt.Sprint(v.Percent) }>
+			if v.Ready && v.Alone {
+				@stateLine("warn", "It starts at once, but nobody is sharing the rest now.")
+			} else if v.Alone {
+				@stateLine("warn", "Not ready, and nobody is sharing it now.")
+			} else if v.Ready {
+				@stateLine("ok", "Ready to play.")
+			} else if v.Preparing {
+				@stateLine("wait", "Downloading ahead.")
+			} else {
+				@stateLine("wait", "Not ready yet, so it may take a moment to start.")
+			}
+			<div class="meter" role="progressbar" aria-label="Cached" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ fmt.Sprint(v.Percent) }>
 				<span style={ templ.SafeCSS(fmt.Sprintf("width: %d%%", v.Percent)) }></span>
 			</div>
-			<p class="hint">A player reads a film's start and end before it shows a frame. Downloading them ahead makes it start at once; downloading it all means it never waits on a peer.</p>
+			<p class="hint">{ v.Cached } of { v.Size } ({ fmt.Sprint(v.Percent) }%) is here.</p>
+			<p>A player reads a film's start and end before it shows a picture. Download them ahead and it starts at once. Download the whole file and it never has to wait.</p>
+			@more("readiness-details", "Details") {
+				<dl class="facts">
+					<div><dt>Start</dt><dd>{ cachedWord(v.Start) }</dd></div>
+					<div><dt>End</dt><dd>{ cachedWord(v.End) }</dd></div>
+					<div><dt>Peers</dt><dd>{ fmt.Sprint(v.Peers) }</dd></div>
+					if v.Asked != "" {
+						<div><dt>Asked for</dt><dd>{ v.Asked }</dd></div>
+					}
+				</dl>
+			}
 			if v.WholeTooBig != "" {
 				<p class="hint">{ v.WholeTooBig }</p>
 			}

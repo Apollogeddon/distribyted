@@ -50,6 +50,10 @@ type linkView struct {
 	State string
 }
 
+// Name is what the link is called, and Folder where it is.
+func (l linkView) Name() string   { return path.Base(l.NewPath) }
+func (l linkView) Folder() string { return path.Dir(l.NewPath) }
+
 type linkForm struct {
 	Source, Target string
 	Error          string
@@ -206,19 +210,20 @@ var linksDeleteHandler = func(lfs linkFs, s torrentService) gin.HandlerFunc {
 	}
 }
 
-// linkAttention says how many links need attention, as "2 links waiting for their torrents ·
-// 1 missing".
+// linkAttention says how many links need attention, and why.
 func linkAttention(p linksPage) string {
 	var parts []string
-	if p.Waiting > 0 {
-		if p.Waiting == 1 {
-			parts = append(parts, "1 link waiting for its torrent")
-		} else {
-			parts = append(parts, countOf(p.Waiting, "link")+" waiting for their torrents")
-		}
+	switch {
+	case p.Waiting == 1:
+		parts = append(parts, "1 link is waiting for its torrent to load.")
+	case p.Waiting > 1:
+		parts = append(parts, fmt.Sprintf("%d links are waiting for their torrents to load.", p.Waiting))
 	}
-	if p.Missing > 0 {
-		parts = append(parts, fmt.Sprintf("%d missing from the mount", p.Missing))
+	switch {
+	case p.Missing == 1:
+		parts = append(parts, "1 link points to a file that isn't there.")
+	case p.Missing > 1:
+		parts = append(parts, fmt.Sprintf("%d links point to files that aren't there.", p.Missing))
 	}
-	return strings.Join(parts, " · ") + "."
+	return strings.Join(parts, " ")
 }
