@@ -10,6 +10,10 @@ enableGitInfo = false
 [markup.goldmark.renderer]
   unsafe = false
 
+# the theme's own colours for code, light and dark
+[markup.highlight]
+  noClasses = false
+
 [menu]
   [[menu.main]]
     name = "Docs"

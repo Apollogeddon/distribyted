@@ -1,0 +1,69 @@
+{{- /* The front page. The rest of the site is Hextra's; the styles are in assets/css/custom.css. */ -}}
+{{ define "main" }}
+<main id="content" class="home">
+  <section class="home-hero">
+    <h1>Open a torrent like any other file.</h1>
+    <p class="home-lead">distribyted is a torrent client that shows torrents as files. It downloads only the parts you read, so terabytes fit in a small cache.</p>
+    <p class="home-actions">
+      <a class="home-button" href="{{ "docs/" | relURL }}">Get started</a>
+      <a class="home-button home-button-quiet" href="https://github.com/Apollogeddon/distribyted">View on GitHub</a>
+    </p>
+    <div class="shot-wide">{{ partial "shot.html" (dict "name" "dashboard" "alt" "The dashboard: what's playing and how much is buffered, torrents that need a look, cache use and speed" "eager" true) }}</div>
+    <div class="shot-phone">{{ partial "shot.html" (dict "name" "mobile" "alt" "The dashboard and the Library on a phone" "eager" true) }}</div>
+  </section>
+
+  <section class="home-steps" aria-labelledby="how">
+    <h2 id="how">No waiting for the download</h2>
+    <ol>
+      <li><h3>Add a torrent</h3><p>Paste a magnet link, or let Radarr or Sonarr add it.</p></li>
+      <li><h3>Open the file</h3><p>It’s in the folder once its file list arrives. Play it in Plex or VLC, or open it with anything else.</p></li>
+      <li><h3>Read what you need</h3><p>Only those parts are downloaded. They stay in the cache until it needs the room.</p></li>
+    </ol>
+  </section>
+
+  <section class="home-feature">
+    <div>
+      <h2>Your library, by name</h2>
+      <p>See how much of each torrent is here, how fast it’s coming and how many peers it has. The ones that need you come first.</p>
+      <p><a href="{{ "docs/web-interface/" | relURL }}">See the web interface</a></p>
+    </div>
+    {{ partial "shot.html" (dict "name" "routes" "alt" "The Library: torrents by name with their progress and peers, and two that need you at the top") }}
+  </section>
+
+  <section class="home-feature home-feature-flip">
+    <div>
+      <h2>Works with Radarr and Sonarr</h2>
+      <p>Add it as a qBittorrent download client. What they import becomes a link in your library, and takes no space of its own.</p>
+      <p><a href="{{ "docs/integration/" | relURL }}">Connect them</a></p>
+    </div>
+    {{ partial "shot.html" (dict "name" "links" "alt" "Links: films and episodes in a library, and the torrent file that each one shows") }}
+  </section>
+
+  <section class="home-feature">
+    <div>
+      <h2>Share a folder</h2>
+      <p>Turn a local folder into a torrent. Its magnet link is updated when the files change.</p>
+      <p><a href="{{ "docs/configuration/#servers" | relURL }}">Set up a shared folder</a></p>
+    </div>
+    {{ partial "shot.html" (dict "name" "servers" "alt" "Shared folders, one with its magnet link to copy") }}
+  </section>
+
+  <section class="home-more" aria-labelledby="more">
+    <h2 id="more">Also in it</h2>
+    <dl>
+      <div><dt>A folder on any system</dt><dd>It mounts through FUSE on Linux, macOS and Windows.</dd></div>
+      <div><dt>WebDAV and HTTP</dt><dd>Reach the same files over the network, with nothing else to install.</dd></div>
+      <div><dt>Archives as folders</dt><dd>Look inside .zip, .rar and .7z files without extracting them.</dd></div>
+      <div><dt>The next episode, ready</dt><dd>Its first minutes are downloaded near the end of the one you’re watching.</dd></div>
+      <div><dt>Routes</dt><dd>Group torrents into folders, each with its own magnets and torrent files.</dd></div>
+      <div><dt>Health checks</dt><dd>Docker and Kubernetes can tell whether it’s up and ready.</dd></div>
+    </dl>
+  </section>
+
+  <section class="home-start">
+    <h2>Try it</h2>
+    <p>Download it for Linux, macOS or Windows, or run the container image. It writes its own config file the first time.</p>
+    <p class="home-actions"><a class="home-button" href="{{ "docs/" | relURL }}">Get started</a></p>
+  </section>
+</main>
+{{ end }}
