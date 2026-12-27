@@ -136,12 +136,7 @@ servers:
   - name: server
     path: ./distribyted-data/served-folders/server
 
-    # Get trackers from web text file. The file will be loaded every time a magnet uri is generated,
-    # so all trackers will be up to date.
-    # tracker_url: "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt"
-
-    # Trackers to be used to announce the served content. If tracker_url is set and it fails, 
-    # this list will be used instead.
+    # Trackers to announce the served content to.
     trackers: 
       - "wss://tracker.openwebtorrent.com"
       - "udp://tracker.opentrackr.org:1337/announce"

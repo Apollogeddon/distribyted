@@ -44,10 +44,7 @@ var (
 	readGiveUpAfter = time.Minute
 )
 
-var (
-	Version = "dev"
-	Build   = "none"
-)
+var Version = "dev"
 
 // what a test of a whole run stands in for
 var (

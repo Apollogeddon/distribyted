@@ -134,5 +134,4 @@ servers:
 | `name` | Name of the server. |
 | `path` | Local folder to monitor and share. |
 | `trackers` | List of tracker URLs to announce to. |
-| `tracker_url` | Optional URL to fetch a dynamic list of trackers. |
 | `watcher_interval` | Seconds between checks of the folder for changes; a change makes a new magnet. | `5` |

@@ -199,15 +199,26 @@ func (l *DB) ListMagnets() (map[string][]string, error) {
 	return out, nil
 }
 
-func (l *DB) AddLink(oldpath, newpath string) error {
-	err := l.db.Update(func(txn *badger.Txn) error {
-		key := path.Join(linkRootKey, newpath)
-		return txn.Set([]byte(key), []byte(oldpath))
-	})
+// save writes a record, and has it on disk before it returns.
+func (l *DB) save(key string, val []byte) error {
+	err := l.db.Update(func(txn *badger.Txn) error { return txn.Set([]byte(key), val) })
 	if err != nil {
 		return err
 	}
 	return l.db.Sync()
+}
+
+// forget removes a record, and has that on disk before it returns.
+func (l *DB) forget(key string) error {
+	err := l.db.Update(func(txn *badger.Txn) error { return txn.Delete([]byte(key)) })
+	if err != nil {
+		return err
+	}
+	return l.db.Sync()
+}
+
+func (l *DB) AddLink(oldpath, newpath string) error {
+	return l.save(path.Join(linkRootKey, newpath), []byte(oldpath))
 }
 
 // GetLink returns what the link record at newpath holds, if there is one.
@@ -231,14 +242,7 @@ func (l *DB) GetLink(newpath string) (string, bool, error) {
 }
 
 func (l *DB) RemoveLink(targetPath string) error {
-	err := l.db.Update(func(txn *badger.Txn) error {
-		key := path.Join(linkRootKey, targetPath)
-		return txn.Delete([]byte(key))
-	})
-	if err != nil {
-		return err
-	}
-	return l.db.Sync()
+	return l.forget(path.Join(linkRootKey, targetPath))
 }
 
 func (l *DB) ListLinks() (map[string]string, error) {
@@ -269,13 +273,7 @@ func (l *DB) ListLinks() (map[string]string, error) {
 }
 
 func (l *DB) SaveInfo(hash string, info []byte) error {
-	err := l.db.Update(func(txn *badger.Txn) error {
-		return txn.Set([]byte(path.Join(infoRootKey, hash)), info)
-	})
-	if err != nil {
-		return err
-	}
-	return l.db.Sync()
+	return l.save(path.Join(infoRootKey, hash), info)
 }
 
 func (l *DB) LoadInfo(hash string) ([]byte, bool) {
@@ -292,23 +290,11 @@ func (l *DB) LoadInfo(hash string) ([]byte, bool) {
 }
 
 func (l *DB) ForgetInfo(hash string) error {
-	err := l.db.Update(func(txn *badger.Txn) error {
-		return txn.Delete([]byte(path.Join(infoRootKey, hash)))
-	})
-	if err != nil {
-		return err
-	}
-	return l.db.Sync()
+	return l.forget(path.Join(infoRootKey, hash))
 }
 
 func (l *DB) SavePeers(hash string, addrs []string) error {
-	err := l.db.Update(func(txn *badger.Txn) error {
-		return txn.Set([]byte(path.Join(peersRootKey, hash)), []byte(strings.Join(addrs, "\n")))
-	})
-	if err != nil {
-		return err
-	}
-	return l.db.Sync()
+	return l.save(path.Join(peersRootKey, hash), []byte(strings.Join(addrs, "\n")))
 }
 
 func (l *DB) LoadPeers(hash string) []string {
@@ -329,13 +315,7 @@ func (l *DB) LoadPeers(hash string) []string {
 }
 
 func (l *DB) ForgetPeers(hash string) error {
-	err := l.db.Update(func(txn *badger.Txn) error {
-		return txn.Delete([]byte(path.Join(peersRootKey, hash)))
-	})
-	if err != nil {
-		return err
-	}
-	return l.db.Sync()
+	return l.forget(path.Join(peersRootKey, hash))
 }
 
 func (l *DB) SaveUnlisted(hash string, paths []string) error {
@@ -343,13 +323,7 @@ func (l *DB) SaveUnlisted(hash string, paths []string) error {
 	if err != nil {
 		return err
 	}
-	err = l.db.Update(func(txn *badger.Txn) error {
-		return txn.Set([]byte(path.Join(unlistedRootKey, hash)), val)
-	})
-	if err != nil {
-		return err
-	}
-	return l.db.Sync()
+	return l.save(path.Join(unlistedRootKey, hash), val)
 }
 
 func (l *DB) LoadUnlisted(hash string) ([]string, error) {
@@ -368,23 +342,11 @@ func (l *DB) LoadUnlisted(hash string) ([]string, error) {
 }
 
 func (l *DB) ForgetUnlisted(hash string) error {
-	err := l.db.Update(func(txn *badger.Txn) error {
-		return txn.Delete([]byte(path.Join(unlistedRootKey, hash)))
-	})
-	if err != nil {
-		return err
-	}
-	return l.db.Sync()
+	return l.forget(path.Join(unlistedRootKey, hash))
 }
 
 func (l *DB) SaveAdded(hash string, at time.Time) error {
-	err := l.db.Update(func(txn *badger.Txn) error {
-		return txn.Set([]byte(path.Join(addedRootKey, hash)), []byte(at.UTC().Format(time.RFC3339)))
-	})
-	if err != nil {
-		return err
-	}
-	return l.db.Sync()
+	return l.save(path.Join(addedRootKey, hash), []byte(at.UTC().Format(time.RFC3339)))
 }
 
 func (l *DB) ListAdded() (map[string]time.Time, error) {
@@ -414,13 +376,7 @@ func (l *DB) ListAdded() (map[string]time.Time, error) {
 }
 
 func (l *DB) ForgetAdded(hash string) error {
-	err := l.db.Update(func(txn *badger.Txn) error {
-		return txn.Delete([]byte(path.Join(addedRootKey, hash)))
-	})
-	if err != nil {
-		return err
-	}
-	return l.db.Sync()
+	return l.forget(path.Join(addedRootKey, hash))
 }
 
 func (l *DB) SavedHashes() ([]string, error) {

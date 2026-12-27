@@ -91,8 +91,6 @@ func TestStorage(t *testing.T) {
 	require.NoError(err)
 	require.NotNil(file)
 	require.IsType(&Dummy{}, file)
-
-	s.Clear()
 }
 
 func TestStorageRemove(t *testing.T) {

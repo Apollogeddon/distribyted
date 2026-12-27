@@ -18,10 +18,9 @@ COPY . .
 
 # Build arguments for versioning
 ARG VERSION=unknown
-ARG BUILD=unknown
 
 # Build with verbosity
-RUN go tool -modfile=.forgego/task/go.mod task build BIN_OUTPUT=/bin/distribyted VERSION="${VERSION}" BUILD="${BUILD}"
+RUN go tool -modfile=.forgego/task/go.mod task build BIN_OUTPUT=/bin/distribyted VERSION="${VERSION}"
 
 #===============
 # Stage 2: Run

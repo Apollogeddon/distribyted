@@ -73,7 +73,6 @@ jobs:
       dockerfile: build/Dockerfile
       # only arm64 is emulated, and setting it up pulls from Docker Hub, which rate-limits runners
       qemu: ${{ needs.version.outputs.new_release_published == 'true' }}
-      build_args: BUILD=${{ github.sha }}
       tags: |
         type=ref,event=branch
         type=semver,pattern={{version}},value=${{ needs.version.outputs.tag_name }}
