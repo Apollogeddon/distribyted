@@ -97,7 +97,7 @@ func TestRemove_DidNotLoad(t *testing.T) {
 
 // Removing it by its hash is for good, however many folders it's in.
 func TestRemove_LoadedInTwoRoutes(t *testing.T) {
-	f := newRemoveFixture(t, 0)
+	f := newRemoveFixture(t, 60)
 	close(f.t.gotInfo)
 	require.NoError(t, f.svc.AddMagnet("films", removeMagnet))
 	require.NoError(t, f.svc.AddMagnet("shows", removeMagnet))
