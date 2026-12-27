@@ -580,7 +580,7 @@ func TestIntegration_RemoteSeeding(t *testing.T) {
 	// Wait for magnet
 	var magnetURI string
 	require.Eventually(t, func() bool {
-		magnetURI = server.GetMagnet()
+		magnetURI = server.Info().Magnet
 		return magnetURI != ""
 	}, 15*time.Second, 200*time.Millisecond, "Server did not generate magnet URI")
 

@@ -65,17 +65,6 @@ func newStorage(factories map[string]FsFactory) *storage {
 	return s
 }
 
-func (s *storage) Clear() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.files = make(map[string]File)
-	s.children = make(map[string]map[string]File)
-	s.filesystems = make(map[string]Filesystem)
-
-	_ = s.addLocked(&Dir{}, "/", nil) // root "/" always succeeds
-}
-
 func (s *storage) Has(path string) bool {
 	f, _ := s.Get(path)
 	return f != nil

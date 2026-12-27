@@ -14,11 +14,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-type (
-	EventFunc  func(event string)
-	ReloadFunc func(*Root, EventFunc) error
-)
-
 type Handler struct {
 	p string
 }

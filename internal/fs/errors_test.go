@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Apollogeddon/distribyted/internal/iio"
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
@@ -217,13 +218,19 @@ func TestArchiveFile_CantBeExtracted(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrClosed)
 }
 
-// crashing7z lists files but no streams for them, which crashes the 7z reader.
+// crashing7z lists files but no streams for them. That crashed the 7z reader until its 1.6.6, and on
+// Windows a memory fault can end the process whatever recovers, so it has to be an error by itself.
 const crashing7z = "7z\xbc\xaf'\x1c00X9\xa9,\x05\x00\x00\x00\x00\x00\x00\x00.\x00\x00\x00\x00\x00\x00\x00*]\xc2/00000\x01\x04\x00\x050\x00\x00"
 
 // Opening a folder runs in the mount's own goroutine, where a panic would end distribyted and
 // every stream with it, so an archive that crashes its reader is only a broken archive.
 func TestArchive_ReaderThatPanics(t *testing.T) {
-	a := NewArchive(newCBR([]byte(crashing7z)), int64(len(crashing7z)), &SevenZip{})
+	damaged := NewArchive(newCBR([]byte(crashing7z)), int64(len(crashing7z)), &SevenZip{})
+	_, err := damaged.ReadDir("/")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, errArchivePanic)
+
+	a := NewArchive(newCBR(nil), 0, panickingLoader{})
 	for range 2 {
 		_, err := a.ReadDir("/")
 		require.ErrorIs(t, err, errArchivePanic)
@@ -238,6 +245,12 @@ func TestArchive_ReaderThatPanics(t *testing.T) {
 		require.ErrorIs(t, err, errArchivePanic, name)
 		require.NoError(t, h.Close())
 	}
+}
+
+type panickingLoader struct{}
+
+func (panickingLoader) getFiles(iio.Reader, int64) (map[string]*ArchiveFile, error) {
+	panic("bad listing")
 }
 
 type panickingReader struct{}

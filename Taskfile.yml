@@ -7,8 +7,6 @@ vars:
   GOLANGCI_LINT: go tool -modfile=.forgego/golangci-lint/go.mod golangci-lint
   VERSION:
     sh: git describe --tags 2>/dev/null || echo dev
-  BUILD:
-    sh: git rev-parse --short HEAD 2>/dev/null || echo unknown
   BIN_OUTPUT: 'bin/distribyted-{{.VERSION}}-{{OS}}-{{ARCH}}{{exeExt}}'
   GOTESTSUM: go tool -modfile=.forgego/gotestsum/go.mod gotestsum
 tasks:
@@ -49,7 +47,7 @@ tasks:
     desc: Build the binary into bin/, named for the version and platform (override with BIN_OUTPUT=...)
     deps: [generate]
     cmds:
-      - go build -o {{.BIN_OUTPUT}} -tags release -ldflags "-X=main.Version={{.VERSION}} -X=main.Build={{.BUILD}}" ./cmd/distribyted
+      - go build -o {{.BIN_OUTPUT}} -tags release -ldflags "-X=main.Version={{.VERSION}}" ./cmd/distribyted
   start:
     desc: Run from source with ./distribyted-data/config/config.yaml (written on first run), or the config path after --
     cmds:
