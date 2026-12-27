@@ -75,18 +75,21 @@ All packages below live under `internal/`, except the entry point:
 
 ## Continuous Integration
 
-`.github/workflows/.index.yml` runs on pull requests, pushes to `main`, a manual run, the `auto-merged` dispatch a Dependabot merge sends, and weekly. Each job but `clients` calls one of forgego's pipelines, so a run page reads `<pipeline> / <stage>`:
+`.github/workflows/.index.yml` runs on pull requests, pushes to `main`, a manual run, the `auto-merged` dispatch a Dependabot merge sends, and weekly. Each job but `changes`, `clients` and `passed` calls one of forgego's pipelines, so a run page reads `<pipeline> / <stage>`:
 
 | Job | Stages | When |
 | --- | --- | --- |
+| `changes` | | On a pull request: finds what it changes. Changes to the docs alone skip the Go checks. |
 | `version` | `release` | On `main`: release-please keeps the release pull request open, and creates a draft release when it merges. |
-| `service` | `lint`, `scan`, `test`, `test (windows)`, `test (macos)`, `build` | On a pull request, and again for a release. `lint` runs golangci-lint, `go mod tidy` and forgego's sync check; `scan` runs Gitleaks, OSV-Scanner and govulncheck; `test` runs `task test` with the race detector on Linux, and the Windows and macOS stages run `task test:short`. |
+| `service` | `lint`, `scan`, `test`, `test (windows)`, `test (macos)`, `build` | On a pull request, and again for a release. `lint` runs golangci-lint, `go mod tidy` and forgego's sync check; `scan` runs Gitleaks, OSV-Scanner and govulncheck; `test` runs `task test` with the race detector on Linux, and the Windows and macOS stages run `task test:short`. A pull request only gets the macOS stage when it changes the mount, the modules, `cmd/`, the Taskfile or the workflows. |
 | `clients` | | On a pull request: `task test:clients`. |
-| `docker` | `build`, `push` | Once `service` passes: a pull request builds `build/Dockerfile` for linux/amd64; a release builds linux/amd64 and linux/arm64 and pushes `ghcr.io/apollogeddon/distribyted`. |
-| `publish` | `package`, `assets (native)`, `assets` | For a release: builds the binaries on Linux, macOS and Windows runners, attaches them and `LICENSE` to the draft, and publishes it. |
+| `image` | `build` | On a pull request: builds `build/Dockerfile` for linux/amd64. |
+| `docker` | `push` | For a release, once `service` passes: builds the image for linux/amd64 and pushes `ghcr.io/apollogeddon/distribyted`. |
+| `publish` | `package`, `assets (native)`, `assets`, `attest` | For a release: builds the binaries on Linux, macOS and Windows runners, attaches them, `LICENSE` and `checksums.txt` to the draft, publishes it and attests where the files came from. |
 | `website` | `lint`, `scan`, `test`, `build`, `check` | Every run but the weekly one: the Hugo site in `docs/`. |
 | `pages` | `deploy` | On `main`: deploys the site to GitHub Pages. |
-| `patch`, `patch (docs)` | `update` | Weekly, on a manual run and after a Dependabot merge: refreshes forgego's files and upgrades vulnerable modules, in the repository and in `docs/`, committing to `main`. |
+| `patch`, `patch (docs)` | `update` | Weekly, on a manual run and after a Dependabot merge: refreshes forgego's files through a pull request, in the repository and in `docs/`. |
+| `passed` | | On a pull request: passes when every check did, so it's the one to require. |
 | `merge` | `review`, `squash` | A Dependabot pull request: requests a review, and squash-merges it once the checks pass. |
 
 ## Cross-Platform Builds

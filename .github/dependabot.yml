@@ -93,6 +93,20 @@ updates:
     commit-message:
       prefix: "chore(deps)"
 
+  # The other pinned tools: security updates alone, as forgego's sync moves their versions.
+  - package-ecosystem: "gomod"
+    directories:
+      - "/.forgego/task"
+      - "/.forgego/govulncheck"
+      - "/.forgego/lefthook"
+      - "/.forgego/golangci-lint"
+      - "/.forgego/gotestsum"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "chore(deps)"
+
   # 3. Docker (the image)
   - package-ecosystem: "docker"
     directory: "/build"

@@ -3,7 +3,7 @@
 #===============
 
 # the same Alpine release as the image below, whose libraries the binary links against
-FROM golang:1.27-alpine3.24 AS builder
+FROM golang:1.27-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder
 
 RUN apk add --no-cache fuse-dev gcc libc-dev g++ git
 
