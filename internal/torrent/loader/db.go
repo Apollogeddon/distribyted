@@ -131,8 +131,10 @@ func (l *DB) RemoveFromHash(r, h string) (bool, error) {
 	}
 
 	rp := path.Join(routeRootKey, h, r)
-	if _, err := tx.Get([]byte(rp)); err != nil {
+	if _, err := tx.Get([]byte(rp)); errors.Is(err, badger.ErrKeyNotFound) {
 		return false, nil
+	} else if err != nil {
+		return false, err
 	}
 
 	if err := tx.Delete([]byte(rp)); err != nil {
