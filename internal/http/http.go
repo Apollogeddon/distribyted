@@ -187,6 +187,7 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		qbit.Any("/transfer/speedLimitsMode", qBitTransferSpeedLimitsModeHandler)
 		qbit.POST("/transfer/toggleSpeedLimitsMode", qBitTorrentsMockHandler)
 		qbit.Any("/torrents/info", qBitTorrentsInfoHandler(ss, fusePath))
+		qbit.Any("/torrents/properties", qBitTorrentsPropertiesHandler(ss, conf, fusePath))
 		qbit.Any("/torrents/files", qBitTorrentsFilesHandler(s))
 		qbit.POST("/torrents/filePrio", qBitTorrentsFilePrioHandler(s))
 		qbit.Any("/torrents/categories", qBitTorrentsCategoriesHandler(cs, conf.Routes, ss, fusePath))

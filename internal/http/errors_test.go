@@ -221,7 +221,7 @@ func TestQBit_TorrentsAsRadarrSeesThem(t *testing.T) {
 	require.Equal(t, int64(4096), f.Size)
 	require.Equal(t, "/mount/films/Film.2024", f.ContentPath)
 	require.Equal(t, []int{2, 3}, []int{f.NumSeeds, f.NumLeechs})
-	require.Equal(t, "stalledDL", s.State)
+	require.Equal(t, "metaDL", s.State)
 	require.Zero(t, s.Progress)
 
 	require.NoError(t, json.Unmarshal(send(h, "GET", "/api/v2/torrents/info?category=shows", "", "").Body.Bytes(), &list))

@@ -4,8 +4,11 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"mime/multipart"
 	"net/http"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -88,6 +91,8 @@ func qBitAppPreferencesHandler(conf *config.Root, fusePath string) gin.HandlerFu
 		if conf.Torrent != nil {
 			// qbit uses enabled, distribyted uses disabled
 			pref["ipv6_enabled"] = !conf.Torrent.DisableIPv6
+			// Radarr and Sonarr refuse a magnet without trackers unless DHT is on
+			pref["dht"] = !conf.Torrent.DisableDHT
 		}
 
 		c.JSON(http.StatusOK, pref)
@@ -232,91 +237,309 @@ func qBitTorrentsMockHandler(c *gin.Context) {
 	c.String(http.StatusOK, "")
 }
 
+const (
+	// qBitStateMetadata is a magnet whose files aren't known yet
+	qBitStateMetadata = "metaDL"
+	// qBitStateReady is every other torrent: complete, so that Radarr and Sonarr import it
+	qBitStateReady = "uploading"
+)
+
+// newQBitTorrent describes t to a qBittorrent client. Its files can be read as soon as they're
+// known, so from then on it's complete.
+func newQBitTorrent(t fs.Torrent, ts *torrent.TorrentStats, category, fusePath string) qBitTorrent {
+	name := t.Name()
+	savePath := fusePath
+	if category != "" {
+		savePath = fusePath + "/" + category
+	}
+
+	// not known for one from the configuration file: the time it loaded at least stays the same
+	added := ts.Added
+	if added.IsZero() {
+		added = ts.Loaded
+	}
+	// tools remove torrents that have been idle for long, so one that hasn't transferred
+	// anything yet counts from when it loaded, not from when it was added
+	active := ts.LastTransfer
+	for _, at := range []time.Time{ts.Loaded, added} {
+		if at.After(active) {
+			active = at
+		}
+	}
+
+	qbt := qBitTorrent{
+		Hash:         ts.Hash,
+		Name:         name,
+		State:        qBitStateMetadata,
+		SavePath:     savePath,
+		ContentPath:  savePath + "/" + name,
+		Category:     category,
+		AddedOn:      added.Unix(),
+		CompletionOn: -1,
+		Ratio:        1.0,
+		Availability: 1.0,
+		LastActivity: active.Unix(),
+		NumSeeds:     ts.Seeders,
+		NumLeechs:    ts.Peers - ts.Seeders,
+	}
+	if ts.TimePassed > 0 {
+		qbt.Dlspeed = int64(float64(ts.DownloadedBytes) / ts.TimePassed)
+		qbt.Upspeed = int64(float64(ts.UploadedBytes) / ts.TimePassed)
+	}
+	if info := t.Info(); info != nil {
+		size := info.TotalLength()
+		qbt.State = qBitStateReady
+		qbt.Progress = 1.0
+		qbt.CompletionOn = qbt.AddedOn
+		qbt.Size, qbt.TotalSize, qbt.Completed, qbt.Downloaded = size, size, size, size
+	}
+	return qbt
+}
+
+// qBitParam is a parameter from the query or the form, and whether it was sent at all.
+func qBitParam(c *gin.Context, key string) (string, bool) {
+	v := c.Request.FormValue(key)
+	_, sent := c.Request.Form[key]
+	return v, sent
+}
+
+// qBitInt is a parameter's number, or 0 for one that isn't a number, as in qBittorrent.
+func qBitInt(c *gin.Context, key string) int64 {
+	v, _ := qBitParam(c, key)
+	n, err := strconv.ParseInt(v, 10, 32)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// qBitFilterMatches reports whether a torrent in state passes a torrents/info filter, by both
+// the names qBittorrent 4 has for them and those of 5. One it doesn't know passes everything.
+func qBitFilterMatches(filter, state string) bool {
+	switch filter {
+	case "downloading":
+		return state == qBitStateMetadata
+	case "seeding", "completed":
+		return state == qBitStateReady
+	case "paused", "stopped", "inactive", "stalled", "stalled_uploading", "stalled_downloading",
+		"checking", "moving", "errored":
+		return false // no torrent here is ever in such a state
+	default:
+		return true // all, resumed, running and active among them
+	}
+}
+
+// qBitSortFields are the fields of qBitTorrent that torrents/info can sort by, by JSON name.
+var qBitSortFields = func() map[string]int {
+	t := reflect.TypeFor[qBitTorrent]()
+	fields := make(map[string]int, t.NumField())
+	for i := range t.NumField() {
+		fields[t.Field(i).Tag.Get("json")] = i
+	}
+	return fields
+}()
+
+func compareQBitField(a, b reflect.Value) int {
+	switch {
+	case a.Kind() == reflect.String:
+		return cmp.Compare(a.String(), b.String())
+	case a.CanInt():
+		return cmp.Compare(a.Int(), b.Int())
+	case a.CanFloat():
+		return cmp.Compare(a.Float(), b.Float())
+	default: // every flag is always off
+		return 0
+	}
+}
+
+// pageQBit is the part of list that offset and limit ask for. A negative offset counts from the
+// end, and a limit that isn't positive is no limit.
+func pageQBit(list []qBitTorrent, offset, limit int64) []qBitTorrent {
+	size := int64(len(list))
+	if offset < 0 {
+		offset += size
+	}
+	end := size
+	if limit > 0 {
+		// an offset from before the start uses up some of the limit
+		end = min(max(offset+limit, 0), size)
+	}
+	start := min(max(offset, 0), end)
+	return list[start:end]
+}
+
 func qBitTorrentsInfoHandler(ss *torrent.Stats, fusePath string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		categoryFilter := c.Query("category")
+		filter, _ := qBitParam(c, "filter")
+		sortBy, _ := qBitParam(c, "sort")
+		reverse, _ := qBitParam(c, "reverse")
+		hashes, _ := qBitParam(c, "hashes")
+		// no category is every torrent, and an empty one those without a category
+		category, byCategory := qBitParam(c, "category")
+
+		wanted := make(map[string]bool)
+		for h := range strings.SplitSeq(hashes, "|") {
+			if h != "" {
+				wanted[strings.ToLower(h)] = true
+			}
+		}
 
 		var torrents map[string]fs.Torrent
-		if categoryFilter != "" && categoryFilter != "all" {
-			torrents = ss.GetTorrentsInRoute(categoryFilter)
+		if byCategory {
+			torrents = ss.GetTorrentsInRoute(category)
 		} else {
 			torrents = ss.GetAllTorrents()
 		}
 
-		resp := make([]qBitTorrent, 0)
-		now := time.Now().Unix()
-
+		resp := make([]qBitTorrent, 0, len(torrents))
 		for hash, t := range torrents {
+			if len(wanted) > 0 && !wanted[hash] {
+				continue
+			}
 			ts, err := ss.Stats(hash)
 			if err != nil {
 				// removed between listing and reading its stats
 				continue
 			}
-			info := t.Info()
-			name := t.Name()
-			size := int64(0)
-			progress := 0.0
-			state := "stalledDL"
-
-			// Determine category: if filtering by category, use that.
-			// Otherwise, use the first route found (GetRouteFromHash).
-			category := categoryFilter
-			if category == "" || category == "all" {
-				category = ss.GetRouteFromHash(hash)
+			in := category
+			if !byCategory {
+				in = ss.GetRouteFromHash(hash)
 			}
-
-			var dlSpeed int64
-			var upSpeed int64
-			if ts.TimePassed > 0 {
-				dlSpeed = int64(float64(ts.DownloadedBytes) / ts.TimePassed)
-				upSpeed = int64(float64(ts.UploadedBytes) / ts.TimePassed)
+			if qbt := newQBitTorrent(t, ts, in, fusePath); qBitFilterMatches(filter, qbt.State) {
+				resp = append(resp, qbt)
 			}
-
-			if info != nil {
-				size = info.TotalLength()
-				progress = 1.0 // Always 100% if we have metadata to satisfy Radarr/Sonarr
-				state = "uploading"
-			}
-
-			// Map distribyted torrent to qBit format
-			savePath := fusePath
-			if category != "" {
-				savePath = fusePath + "/" + category
-			}
-
-			qbt := qBitTorrent{
-				Hash:           hash,
-				Name:           name,
-				Size:           size,
-				Progress:       progress,
-				State:          state,
-				SavePath:       savePath,
-				ContentPath:    savePath + "/" + name,
-				Category:       category,
-				Tracker:        "",
-				Tags:           "",
-				AddedOn:        now,
-				CompletionOn:   now,
-				AmountLeft:     0,
-				Completed:      size,
-				TotalSize:      size,
-				Ratio:          1.0,
-				Eta:            0,
-				Uploaded:       0,
-				Downloaded:     size,
-				Availability:   1.0,
-				SequentialDl:   false,
-				FirstLastPiece: false,
-				LastActivity:   now,
-				Dlspeed:        dlSpeed,
-				Upspeed:        upSpeed,
-				NumSeeds:       ts.Seeders,
-				NumLeechs:      ts.Peers - ts.Seeders,
-			}
-			resp = append(resp, qbt)
 		}
 
-		c.JSON(http.StatusOK, resp)
+		// always in some order, so that pages don't overlap
+		slices.SortFunc(resp, func(a, b qBitTorrent) int { return cmp.Compare(a.Hash, b.Hash) })
+		if sortBy != "" && len(resp) > 0 {
+			field, ok := qBitSortFields[sortBy]
+			if !ok {
+				c.String(http.StatusBadRequest, "'sort' parameter is invalid")
+				return
+			}
+			slices.SortStableFunc(resp, func(a, b qBitTorrent) int {
+				if strings.EqualFold(reverse, "true") {
+					a, b = b, a
+				}
+				return compareQBitField(reflect.ValueOf(a).Field(field), reflect.ValueOf(b).Field(field))
+			})
+		}
+
+		c.JSON(http.StatusOK, pageQBit(resp, qBitInt(c, "offset"), qBitInt(c, "limit")))
+	}
+}
+
+// qBitProperties is a torrent's details in qBittorrent API format. What isn't known has the
+// value qBittorrent gives it: -1, or nothing.
+type qBitProperties struct {
+	Hash                   string  `json:"hash"`
+	InfohashV1             string  `json:"infohash_v1"`
+	Name                   string  `json:"name"`
+	SavePath               string  `json:"save_path"`
+	TimeElapsed            int64   `json:"time_elapsed"`
+	SeedingTime            int64   `json:"seeding_time"`
+	Eta                    int64   `json:"eta"`
+	NbConnections          int     `json:"nb_connections"`
+	NbConnectionsLimit     int     `json:"nb_connections_limit"`
+	TotalDownloaded        int64   `json:"total_downloaded"`
+	TotalDownloadedSession int64   `json:"total_downloaded_session"`
+	TotalUploaded          int64   `json:"total_uploaded"`
+	TotalUploadedSession   int64   `json:"total_uploaded_session"`
+	TotalWasted            int64   `json:"total_wasted"`
+	DlSpeed                int64   `json:"dl_speed"`
+	DlSpeedAvg             int64   `json:"dl_speed_avg"`
+	UpSpeed                int64   `json:"up_speed"`
+	UpSpeedAvg             int64   `json:"up_speed_avg"`
+	DlLimit                int64   `json:"dl_limit"`
+	UpLimit                int64   `json:"up_limit"`
+	Seeds                  int     `json:"seeds"`
+	SeedsTotal             int     `json:"seeds_total"`
+	Peers                  int     `json:"peers"`
+	PeersTotal             int     `json:"peers_total"`
+	ShareRatio             float64 `json:"share_ratio"`
+	Reannounce             int64   `json:"reannounce"`
+	TotalSize              int64   `json:"total_size"`
+	PiecesNum              int     `json:"pieces_num"`
+	PieceSize              int64   `json:"piece_size"`
+	PiecesHave             int     `json:"pieces_have"`
+	CreatedBy              string  `json:"created_by"`
+	Comment                string  `json:"comment"`
+	AdditionDate           int64   `json:"addition_date"`
+	CompletionDate         int64   `json:"completion_date"`
+	CreationDate           int64   `json:"creation_date"`
+	LastSeen               int64   `json:"last_seen"`
+	HasMetadata            bool    `json:"has_metadata"`
+	Progress               float64 `json:"progress"`
+}
+
+func qBitTorrentsPropertiesHandler(ss *torrent.Stats, conf *config.Root, fusePath string) gin.HandlerFunc {
+	connLimit := -1
+	if conf.Torrent != nil && conf.Torrent.MaxConnsPerTorrent > 0 {
+		connLimit = conf.Torrent.MaxConnsPerTorrent
+	}
+	return func(c *gin.Context) {
+		hash, _ := qBitParam(c, "hash")
+		if hash == "" {
+			c.String(http.StatusBadRequest, "Missing required parameters: hash")
+			return
+		}
+		hash = strings.ToLower(hash)
+		t, ok := ss.GetAllTorrents()[hash]
+		ts, err := ss.Stats(hash)
+		if !ok || err != nil {
+			c.String(http.StatusNotFound, torrent.ErrTorrentNotFound.Error())
+			return
+		}
+		qbt := newQBitTorrent(t, ts, ss.GetRouteFromHash(hash), fusePath)
+		st := t.Stats()
+
+		// the totals are those torrents/info gives, and the session's what peers really sent
+		p := qBitProperties{
+			Hash:                   qbt.Hash,
+			InfohashV1:             qbt.Hash,
+			Name:                   qbt.Name,
+			SavePath:               qbt.SavePath,
+			TimeElapsed:            max(time.Now().Unix()-qbt.AddedOn, 0),
+			Eta:                    qbt.Eta,
+			NbConnections:          st.ActivePeers,
+			NbConnectionsLimit:     connLimit,
+			TotalDownloaded:        qbt.Downloaded,
+			TotalDownloadedSession: st.BytesReadData.Int64(),
+			TotalUploaded:          qbt.Uploaded,
+			TotalUploadedSession:   st.BytesWrittenData.Int64(),
+			TotalWasted:            st.BytesReadData.Int64() - st.BytesReadUsefulData.Int64(),
+			DlSpeed:                qbt.Dlspeed,
+			DlSpeedAvg:             -1,
+			UpSpeed:                qbt.Upspeed,
+			UpSpeedAvg:             -1,
+			DlLimit:                -1,
+			UpLimit:                -1,
+			Seeds:                  qbt.NumSeeds,
+			SeedsTotal:             qbt.NumSeeds,
+			Peers:                  qbt.NumLeechs,
+			PeersTotal:             qbt.NumLeechs,
+			ShareRatio:             qbt.Ratio,
+			TotalSize:              qbt.TotalSize,
+			PiecesNum:              ts.TotalPieces,
+			PieceSize:              ts.PieceSize,
+			AdditionDate:           qbt.AddedOn,
+			CompletionDate:         qbt.CompletionOn,
+			CreationDate:           -1,
+			LastSeen:               -1,
+			HasMetadata:            qbt.State == qBitStateReady,
+			Progress:               qbt.Progress,
+		}
+		// nothing is downloaded before it's read, so it has been complete since it was added
+		if p.HasMetadata {
+			p.SeedingTime = p.TimeElapsed
+		}
+		for _, run := range ts.PieceChunks {
+			if run.Status == torrent.Complete {
+				p.PiecesHave += run.NumPieces
+			}
+		}
+		c.JSON(http.StatusOK, p)
 	}
 }
 
@@ -410,8 +633,8 @@ const (
 func qBitTorrentsAddHandler(s torrentService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxAddBody)
-		// .torrent files arrive as multipart "torrents" parts, which Sonarr and Radarr
-		// send for indexers that serve files rather than magnets
+		// .torrent files arrive as multipart parts, which Sonarr and Radarr send for indexers
+		// that serve files rather than magnets
 		form, formErr := c.MultipartForm()
 		if tooLarge := (*http.MaxBytesError)(nil); errors.As(formErr, &tooLarge) {
 			c.String(http.StatusRequestEntityTooLarge, "Fails.")
@@ -439,14 +662,18 @@ func qBitTorrentsAddHandler(s torrentService) gin.HandlerFunc {
 		}
 
 		if formErr == nil {
-			for _, fh := range form.File["torrents"] {
-				adds = append(adds, func() error {
-					err := addTorrentFile(s, category, fh)
-					if err != nil {
-						log.Error().Err(err).Str("category", category).Str("file", fh.Filename).Msg("error adding torrent file via qBit API")
-					}
-					return err
-				})
+			// as in qBittorrent, whatever the field is called: its Python client doesn't use
+			// "torrents". By name, as the form doesn't keep the order they were sent in.
+			for _, field := range slices.Sorted(maps.Keys(form.File)) {
+				for _, fh := range form.File[field] {
+					adds = append(adds, func() error {
+						err := addTorrentFile(s, category, fh)
+						if err != nil {
+							log.Error().Err(err).Str("category", category).Str("file", fh.Filename).Msg("error adding torrent file via qBit API")
+						}
+						return err
+					})
+				}
 			}
 		}
 
@@ -555,75 +782,18 @@ func qBitSyncMaindataHandler(ss *torrent.Stats, cs *categoryStore, routes []*con
 		torrents := ss.GetAllTorrents()
 		var totalDownloadData int64
 		var totalUploadData int64
-		now := time.Now().Unix()
 
 		for hash, t := range torrents {
 			st := t.Stats()
 			totalDownloadData += st.BytesReadData.Int64()
 			totalUploadData += st.BytesWrittenData.Int64()
 
-			ts, _ := ss.Stats(hash)
-			info := t.Info()
-			name := t.Name()
-			size := int64(0)
-			progress := 0.0
-			state := "stalledDL"
-
-			category := ss.GetRouteFromHash(hash)
-			var dlSpeed int64
-			var upSpeed int64
-			numSeeds := 0
-			numLeechs := 0
-			if ts != nil {
-				if ts.TimePassed > 0 {
-					dlSpeed = int64(float64(ts.DownloadedBytes) / ts.TimePassed)
-					upSpeed = int64(float64(ts.UploadedBytes) / ts.TimePassed)
-				}
-				numSeeds = ts.Seeders
-				numLeechs = ts.Peers - ts.Seeders
+			ts, err := ss.Stats(hash)
+			if err != nil {
+				// removed between listing and reading its stats
+				continue
 			}
-
-			if info != nil {
-				size = info.TotalLength()
-				progress = 1.0
-				state = "uploading"
-			}
-
-			savePath := fusePath
-			if category != "" {
-				savePath = fusePath + "/" + category
-			}
-
-			qbt := qBitTorrent{
-				Hash:           hash,
-				Name:           name,
-				Size:           size,
-				Progress:       progress,
-				State:          state,
-				SavePath:       savePath,
-				ContentPath:    savePath + "/" + name,
-				Category:       category,
-				Tracker:        "",
-				Tags:           "",
-				AddedOn:        now,
-				CompletionOn:   now,
-				AmountLeft:     0,
-				Completed:      size,
-				TotalSize:      size,
-				Ratio:          1.0,
-				Eta:            0,
-				Uploaded:       0,
-				Downloaded:     size,
-				Availability:   1.0,
-				SequentialDl:   false,
-				FirstLastPiece: false,
-				LastActivity:   now,
-				Dlspeed:        dlSpeed,
-				Upspeed:        upSpeed,
-				NumSeeds:       numSeeds,
-				NumLeechs:      numLeechs,
-			}
-			torrentsMap[hash] = qbt
+			torrentsMap[hash] = newQBitTorrent(t, ts, ss.GetRouteFromHash(hash), fusePath)
 		}
 
 		gs := ss.GlobalStats()

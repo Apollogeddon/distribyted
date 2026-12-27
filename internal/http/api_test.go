@@ -1021,7 +1021,7 @@ func TestQBitTorrentsInfoWithData(t *testing.T) {
 	assert.Equal(t, hash.String(), resp[0].Hash)
 	assert.Equal(t, "test-torrent", resp[0].Name)
 	assert.Equal(t, "test-category", resp[0].Category)
-	assert.Equal(t, "stalledDL", resp[0].State)
+	assert.Equal(t, "metaDL", resp[0].State)
 }
 
 func TestQBitTransferInfoWithData(t *testing.T) {
