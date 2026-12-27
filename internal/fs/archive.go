@@ -160,6 +160,29 @@ func NewArchive(r iio.Reader, size int64, l loader) *archive {
 	}
 }
 
+// errArchivePanic is what a damaged or crafted archive that crashes its reader comes to. The
+// readers run in the mount's goroutines, where a panic would end the whole process.
+var errArchivePanic = errors.New("the archive can't be read")
+
+func recoverArchive(err *error) {
+	if r := recover(); r != nil {
+		*err = fmt.Errorf("%w: %v", errArchivePanic, r)
+	}
+}
+
+func listArchive(l loader, r iio.Reader, size int64) (files map[string]*ArchiveFile, err error) {
+	defer recoverArchive(&err)
+	return l.getFiles(r, size)
+}
+
+// guardedReader is an entry's reader, with a panic made an error.
+type guardedReader struct{ io.Reader }
+
+func (g guardedReader) Read(p []byte) (n int, err error) {
+	defer recoverArchive(&err)
+	return g.Reader.Read(p)
+}
+
 // loadOnce reads the archive's listing the first time it's needed. A corrupt archive stays
 // failed, but a read that timed out, on a slow or empty swarm, is tried again next time
 // rather than leaving the archive broken until restart.
@@ -170,7 +193,7 @@ func (fs *archive) loadOnce() error {
 		return fs.loadErr
 	}
 
-	files, err := fs.l.getFiles(fs.r, fs.size)
+	files, err := listArchive(fs.l, fs.r, fs.size)
 	if err != nil {
 		if errors.Is(err, ErrReadTimeout) || errors.Is(err, errReaderAbandoned) {
 			return err
@@ -301,6 +324,11 @@ type ArchiveFile struct {
 	users  int
 }
 
+func (d *ArchiveFile) openGuarded() (r io.Reader, err error) {
+	defer recoverArchive(&err)
+	return d.open()
+}
+
 // acquire returns the entry's extracted copy, starting it if no handle has it open.
 func (d *ArchiveFile) acquire() (iio.Reader, error) {
 	d.mu.Lock()
@@ -313,13 +341,13 @@ func (d *ArchiveFile) acquire() (iio.Reader, error) {
 		if limit > 0 && d.len > limit {
 			return nil, fmt.Errorf("%w (%d bytes, limit %d)", ErrEntryTooLarge, d.len, limit)
 		}
-		raw, err := d.open()
+		raw, err := d.openGuarded()
 		if err != nil {
 			return nil, err
 		}
 		// a header can claim one size and the data run on; nothing past the claimed size is
 		// written to disk
-		src := limitedReadCloser{Reader: io.LimitReader(raw, d.len)}
+		src := limitedReadCloser{Reader: io.LimitReader(guardedReader{raw}, d.len)}
 		if c, ok := raw.(io.Closer); ok {
 			src.Closer = c
 		}

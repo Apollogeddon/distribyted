@@ -43,7 +43,7 @@ func TestDashboard_NowPlaying(t *testing.T) {
 	t.Cleanup(func() { activeReads = old })
 	activeReads = func() []dfs.ReadActivity { return nil }
 	ss := dtorrent.NewStats()
-	ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune"})
+	ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(mossHash), name: "Moss"})
 	r, err := NewHandler(nil, ss, nil, nil, nil, nil, "", routesConf("films"), "", nil)
 	require.NoError(t, err)
 	require.Contains(t, get(r, "/").Body.String(), "Nothing is being read.")
@@ -72,24 +72,24 @@ func TestPlayingViews_TitlesAndBytes(t *testing.T) {
 	old := activeReads
 	t.Cleanup(func() { activeReads = old })
 	ss := dtorrent.NewStats()
-	ss.Add("radarr", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune.2021.2160p"})
+	ss.Add("radarr", &mockTorrent{hash: metainfo.NewHashFromHex(mossHash), name: "Moss.2021.2160p"})
 	activeReads = func() []dfs.ReadActivity {
 		return []dfs.ReadActivity{
-			{Hash: duneHash, Path: "Dune/dune.mkv", Size: 100, Pos: 10, Peers: 3, LastRead: time.Now(), Duration: time.Hour, Ahead: 0},
-			{Hash: duneHash, Path: "Dune/manual.pdf", Size: 40 << 20, Pos: 10 << 20, Rate: 1 << 20, Ahead: 5 << 20, Peers: 3, LastRead: time.Now()},
+			{Hash: mossHash, Path: "Moss/moss.mkv", Size: 100, Pos: 10, Peers: 3, LastRead: time.Now(), Duration: time.Hour, Ahead: 0},
+			{Hash: mossHash, Path: "Moss/manual.pdf", Size: 40 << 20, Pos: 10 << 20, Rate: 1 << 20, Ahead: 5 << 20, Peers: 3, LastRead: time.Now()},
 		}
 	}
 	svc := &mockTorrentService{listLinksFunc: func() (map[string]string, error) {
-		return map[string]string{"movies/Dune (2021)/Dune (2021).mkv": "/radarr/Dune/dune.mkv"}, nil
+		return map[string]string{"movies/Moss (2021)/Moss (2021).mkv": "/radarr/Moss/moss.mkv"}, nil
 	}}
 	vs := newPlayingViews(ss, svc, time.Now())
 	require.Len(t, vs, 2)
-	require.Equal(t, "Dune (2021)", vs[0].Title)
-	require.Equal(t, "Dune.2021.2160p", vs[0].Source)
+	require.Equal(t, "Moss (2021)", vs[0].Title)
+	require.Equal(t, "Moss.2021.2160p", vs[0].Source)
 	require.Equal(t, "6:00 of 1:00:00", vs[0].Position)
 	require.Equal(t, "Nothing buffered", vs[0].Buffer)
 	require.Equal(t, "3 peers", vs[0].Transfer)
-	require.Equal(t, "/routes/radarr/torrents/"+duneHash, vs[0].TorrentHref)
+	require.Equal(t, "/routes/radarr/torrents/"+mossHash, vs[0].TorrentHref)
 
 	require.Equal(t, "manual.pdf", vs[1].Title)
 	require.Equal(t, "10 MiB of 40 MiB", vs[1].Position)
@@ -119,7 +119,7 @@ func TestDashboard_StatusLine(t *testing.T) {
 		return []dfs.ReadActivity{{Path: "Heat/heat.mkv", Size: 100, Pos: 1, Waiting: 20 * time.Second, LastRead: time.Now()}}
 	}
 	ss := dtorrent.NewStats()
-	ss.Add("radarr", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune"})
+	ss.Add("radarr", &mockTorrent{hash: metainfo.NewHashFromHex(mossHash), name: "Moss"})
 	st := (&dashboard{ss: ss}).stats(time.Now(), true)
 	require.Equal(t, stateView{Level: "warn", Text: "heat.mkv is waiting for data."}, st.State)
 	require.Equal(t, 1, st.Torrents)
@@ -131,7 +131,7 @@ func TestDashboard_StatusLine(t *testing.T) {
 func TestDashboard_Needs(t *testing.T) {
 	stubBanner(t, nil, 2)
 	broken := &mockTorrentService{listLinksFunc: func() (map[string]string, error) {
-		return map[string]string{"/films/Dune (2021)/Dune.mkv": "/films/Dune/dune.mkv"}, nil
+		return map[string]string{"/films/Moss (2021)/Moss.mkv": "/films/Moss/moss.mkv"}, nil
 	}}
 	cfs, err := dfs.NewContainerFs(map[string]dfs.Filesystem{"/films": dfs.NewMemory()})
 	require.NoError(t, err)
@@ -143,12 +143,12 @@ func TestDashboard_Needs(t *testing.T) {
 	require.Contains(t, body, "2 reads")
 	require.Contains(t, body, `href="/logs?level=error"`)
 
-	alone := torrentView{Name: "Dune", Route: "films", Hash: duneHash, Href: "/routes/films/torrents/" + duneHash}
+	alone := torrentView{Name: "Moss", Route: "films", Hash: mossHash, Href: "/routes/films/torrents/" + mossHash}
 	st = dashboardStats{Torrents: 4}
 	st.addStuck([]torrentView{alone, alone, alone, alone}, torrentTitles(broken))
 	require.Len(t, st.Needs, maxStuck)
 	body = renderToString(t, dashboardStatsView(st))
-	require.Contains(t, body, "Dune (2021)")
+	require.Contains(t, body, "Moss (2021)")
 	require.Contains(t, body, `hx-post="`+alone.Href+`/peers"`)
 	require.Contains(t, body, "All 4 torrents")
 
@@ -179,7 +179,7 @@ func TestDashboard_Empty(t *testing.T) {
 	require.NotContains(t, body, "add-magnet", "there's no route to add one to")
 
 	ss := dtorrent.NewStats()
-	ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune"})
+	ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(mossHash), name: "Moss"})
 	require.NotContains(t, page(ss, nil, "films"), "Add your first")
 
 	// torrents still loading after a restart have their links to show for it

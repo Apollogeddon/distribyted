@@ -18,9 +18,9 @@ func searchTree(t *testing.T) *dfs.ContainerFs {
 	t.Helper()
 	route := dfs.NewMemory()
 	for p, size := range map[string]int{
-		"/Dune.Part.Two.2024.2160p/Dune.Part.Two.2024.2160p.mkv": 40,
-		"/Dune.Part.Two.2024.2160p/sample.mkv":                   2,
-		"/Arrival.2016.1080p/Arrival.2016.1080p.mkv":             20,
+		"/Moss.Part.Two.2024.2160p/Moss.Part.Two.2024.2160p.mkv": 40,
+		"/Moss.Part.Two.2024.2160p/sample.mkv":                   2,
+		"/Harbour.2016.1080p/Harbour.2016.1080p.mkv":             20,
 		"/Show.S01/Season 1/Show.S01E01.mkv":                     5,
 		"/Pack/extras.zip":                                       1,
 	} {
@@ -28,7 +28,7 @@ func searchTree(t *testing.T) *dfs.ContainerFs {
 	}
 	cfs, err := dfs.NewContainerFs(map[string]dfs.Filesystem{"/torrents": route})
 	require.NoError(t, err)
-	require.NoError(t, cfs.Link("/torrents/Arrival.2016.1080p/Arrival.2016.1080p.mkv", "/movies/Arrival (2016)/Arrival (2016).mkv"))
+	require.NoError(t, cfs.Link("/torrents/Harbour.2016.1080p/Harbour.2016.1080p.mkv", "/movies/Harbour (2016)/Harbour (2016).mkv"))
 	return cfs
 }
 
@@ -44,18 +44,18 @@ func TestSearchFiles(t *testing.T) {
 	cfs := searchTree(t)
 
 	// every word, in any case and order, anywhere in the path; the file named for them first
-	r := searchFiles(cfs, "two DUNE")
+	r := searchFiles(cfs, "two MOSS")
 	require.Equal(t, []string{
-		"/torrents/Dune.Part.Two.2024.2160p/Dune.Part.Two.2024.2160p.mkv",
-		"/torrents/Dune.Part.Two.2024.2160p/sample.mkv",
+		"/torrents/Moss.Part.Two.2024.2160p/Moss.Part.Two.2024.2160p.mkv",
+		"/torrents/Moss.Part.Two.2024.2160p/sample.mkv",
 	}, matchPaths(r))
 	require.False(t, r.More)
 
 	// links are files too, found by their own path
-	r = searchFiles(cfs, "arrival")
+	r = searchFiles(cfs, "harbour")
 	require.ElementsMatch(t, []string{
-		"/torrents/Arrival.2016.1080p/Arrival.2016.1080p.mkv",
-		"/movies/Arrival (2016)/Arrival (2016).mkv",
+		"/torrents/Harbour.2016.1080p/Harbour.2016.1080p.mkv",
+		"/movies/Harbour (2016)/Harbour (2016).mkv",
 	}, matchPaths(r))
 
 	// a folder's name finds what's in it, but folders aren't listed
@@ -87,10 +87,10 @@ func TestSearchFiles_ShowsTheBestAndSaysThereAreMore(t *testing.T) {
 func TestLinksSearchPage(t *testing.T) {
 	r := filesRouter(t, searchTree(t), nil)
 
-	w := get(r, "/links/search?source="+url.QueryEscape("dune 2160p"))
+	w := get(r, "/links/search?source="+url.QueryEscape("moss 2160p"))
 	require.Equal(t, http.StatusOK, w.Code)
 	body := w.Body.String()
-	require.Contains(t, body, `data-pick-source="/torrents/Dune.Part.Two.2024.2160p/Dune.Part.Two.2024.2160p.mkv"`)
+	require.Contains(t, body, `data-pick-source="/torrents/Moss.Part.Two.2024.2160p/Moss.Part.Two.2024.2160p.mkv"`)
 	require.Contains(t, body, "40 B")
 	require.Contains(t, body, `role="option"`)
 

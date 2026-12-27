@@ -80,8 +80,6 @@ func TestBehavior_Persistence_MagnetsAndLinks(t *testing.T) {
 	}
 	t.Log("--- SESSION 1 CLOSED ---")
 
-	time.Sleep(1 * time.Second)
-
 	dbPath := filepath.Join(workDir, "magnetdb")
 	files, err := os.ReadDir(dbPath)
 	require.NoError(t, err, "magnetdb dir should exist after session 1")
@@ -184,8 +182,17 @@ func TestBehavior_Persistence_Pieces(t *testing.T) {
 		t.Logf("Session 1: pieces complete: %d", piecesCompleteBefore)
 		require.GreaterOrEqual(t, piecesCompleteBefore, 4, "Should have completed at least 4 pieces (1 MB)")
 
-		// Allow the piece completion DB to flush before close
-		time.Sleep(2 * time.Second)
+		// what session 2 finds is what storage says, which the client's own count can be ahead of
+		rawTor, _ := app.Client.Torrent(magnet.InfoHash)
+		require.Eventually(t, func() bool {
+			stored := 0
+			for i := range rawTor.NumPieces() {
+				if rawTor.Piece(i).Storage().Completion().Complete {
+					stored++
+				}
+			}
+			return stored >= piecesCompleteBefore
+		}, 30*time.Second, 20*time.Millisecond)
 
 		app.Close()
 	}

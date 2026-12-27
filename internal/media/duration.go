@@ -205,7 +205,7 @@ func box(r io.ReaderAt, off, limit int64) (typ string, data, end int64, err erro
 		}
 		size, data = int64(binary.BigEndian.Uint64(l)), off+16
 	}
-	if size < data-off {
+	if size < data-off || size > math.MaxInt64-off {
 		return "", 0, 0, errNotFound
 	}
 	return typ, data, off + size, nil
@@ -293,7 +293,10 @@ const maxMP3Scan = 64 << 10
 func mp3(r io.ReaderAt, size int64) (time.Duration, error) {
 	off := int64(0)
 	if h, err := readAt(r, 0, 10); err == nil && string(h[:3]) == "ID3" {
-		off = 10 + int64(h[6]&0x7F)<<21 | int64(h[7]&0x7F)<<14 | int64(h[8]&0x7F)<<7 | int64(h[9]&0x7F)
+		off = 10 + (int64(h[6]&0x7F)<<21 | int64(h[7]&0x7F)<<14 | int64(h[8]&0x7F)<<7 | int64(h[9]&0x7F))
+	}
+	if off >= size {
+		return 0, errNotFound
 	}
 	buf, err := readAt(r, off, int(min(maxMP3Scan, size-off)))
 	if err != nil {

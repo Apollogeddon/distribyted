@@ -95,6 +95,21 @@ func TestRemove_DidNotLoad(t *testing.T) {
 	require.ErrorIs(t, f.svc.RemoveFromHashOnly(removeHash), ErrTorrentNotFound)
 }
 
+// Removing it by its hash is for good, however many folders it's in.
+func TestRemove_LoadedInTwoRoutes(t *testing.T) {
+	f := newRemoveFixture(t, 60)
+	close(f.t.gotInfo)
+	require.NoError(t, f.svc.AddMagnet("films", removeMagnet))
+	require.NoError(t, f.svc.AddMagnet("shows", removeMagnet))
+	require.Len(t, f.stats.GetRoutesFromHash(removeHash), 2)
+
+	require.NoError(t, f.svc.RemoveFromHashOnly(removeHash))
+	f.requireGone(t)
+	require.Equal(t, 1, f.t.drops)
+	require.Equal(t, []string{removeHash}, f.removed)
+	require.ErrorIs(t, f.svc.RemoveFromHashOnly(removeHash), ErrTorrentNotFound)
+}
+
 // One being added isn't stored yet, and mustn't be once it's removed.
 func TestRemove_WhileBeingAdded(t *testing.T) {
 	f := newRemoveFixture(t, 60)

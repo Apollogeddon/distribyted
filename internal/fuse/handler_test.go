@@ -4,6 +4,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Apollogeddon/distribyted/internal/fs"
@@ -65,9 +66,7 @@ func TestHandler_Lifecycle(t *testing.T) {
 	err = h.Mount(cfs)
 	require.NoError(t, err)
 
-	// Wait a bit for the goroutine
-	time.Sleep(100 * time.Millisecond)
-	assert.True(t, m.wasMountCalled())
+	require.Eventually(t, m.wasMountCalled, 5*time.Second, time.Millisecond)
 	assert.Equal(t, tempDir, m.getPath())
 
 	h.Unmount()
@@ -114,8 +113,10 @@ func TestHandler_MountAfterUnmountIsRefused(t *testing.T) {
 	h.Unmount()
 	cfs, err := fs.NewContainerFs(nil)
 	require.NoError(t, err)
-	require.ErrorIs(t, h.Mount(cfs), ErrUnmounted)
-	time.Sleep(50 * time.Millisecond)
+	// a bubble ends only once every goroutine started in it has
+	synctest.Test(t, func(t *testing.T) {
+		require.ErrorIs(t, h.Mount(cfs), ErrUnmounted)
+	})
 	assert.False(t, m.wasMountCalled(), "a signal before the mount starts must stop it")
 }
 

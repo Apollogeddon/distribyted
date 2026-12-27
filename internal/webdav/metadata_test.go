@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -38,6 +39,10 @@ func (f *readCountingFile) Hash() string { return f.hash }
 // TestFileInfoIsStable: asking about the same file twice gives the same time and ETag, so
 // clients can resume downloads and cache, and a different file gets a different ETag.
 func TestFileInfoIsStable(t *testing.T) {
+	synctest.Test(t, testFileInfoIsStable)
+}
+
+func testFileInfoIsStable(t *testing.T) {
 	mfs := fs.NewMemory()
 	require.NoError(t, mfs.Storage.Add(fs.NewMemoryFile([]byte("film")), "/films/a.mkv"))
 	require.NoError(t, mfs.Storage.Add(fs.NewMemoryFile([]byte("film")), "/films/b.mkv"))
@@ -46,7 +51,7 @@ func TestFileInfoIsStable(t *testing.T) {
 	ctx := context.Background()
 	first, err := wfs.Stat(ctx, "films/a.mkv")
 	require.NoError(t, err)
-	time.Sleep(1100 * time.Millisecond)
+	time.Sleep(time.Hour)
 	second, err := wfs.Stat(ctx, "films/a.mkv")
 	require.NoError(t, err)
 	require.Equal(t, first.ModTime(), second.ModTime())

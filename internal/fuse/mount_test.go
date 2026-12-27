@@ -32,13 +32,11 @@ func checkWinFsp(t *testing.T) {
 }
 
 func waitForFile(t *testing.T, path string) {
-	for i := 0; i < 50; i++ {
-		if _, err := os.Stat(path); err == nil {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatalf("timeout waiting for file: %s", path)
+	t.Helper()
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(path)
+		return err == nil
+	}, 5*time.Second, 50*time.Millisecond, path)
 }
 
 func TestHandler(t *testing.T) {

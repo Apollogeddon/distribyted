@@ -956,21 +956,17 @@ func (s *Service) takeOut(r, h string) ([]func(string), error) {
 	return listeners, nil
 }
 
-// RemoveFromHashOnly removes a torrent by its hash alone. One that hasn't loaded, or didn't, is
-// removed from every route it's stored in or being added to. It fails with ErrTorrentNotFound
-// when there's nothing of it to remove.
+// RemoveFromHashOnly removes a torrent by its hash alone, from every route that it's in, stored in
+// or being added to. It fails with ErrTorrentNotFound when there's nothing of it to remove.
 func (s *Service) RemoveFromHashOnly(h string) error {
-	if r := s.s.GetRouteFromHash(h); r != "" {
-		return s.RemoveFromHash(r, h)
-	}
-
 	routes, err := s.db.RoutesOf(h)
 	if err != nil {
 		return err
 	}
+	routes = append(routes, s.s.GetRoutesFromHash(h)...)
 	s.adds.Lock()
 	for _, p := range s.adding[h] {
-		if p.kept && !p.isRemoved() && !slices.Contains(routes, p.route) {
+		if p.kept && !p.isRemoved() {
 			routes = append(routes, p.route)
 		}
 	}
@@ -978,8 +974,9 @@ func (s *Service) RemoveFromHashOnly(h string) error {
 	if len(routes) == 0 {
 		return fmt.Errorf("%w: %s", ErrTorrentNotFound, h)
 	}
+	slices.Sort(routes)
 	var errs []error
-	for _, r := range routes {
+	for _, r := range slices.Compact(routes) {
 		errs = append(errs, s.RemoveFromHash(r, h))
 	}
 	return errors.Join(errs...)

@@ -46,7 +46,7 @@ func dur(t *testing.T, b []byte, name string) (time.Duration, bool) {
 
 func TestMatroska(t *testing.T) {
 	// 2 h 46 min in the default millisecond ticks
-	d, ok := dur(t, mkv(nil, f64(9_960_000)), "Dune.mkv")
+	d, ok := dur(t, mkv(nil, f64(9_960_000)), "Moss.mkv")
 	require.True(t, ok)
 	require.Equal(t, 2*time.Hour+46*time.Minute, d)
 

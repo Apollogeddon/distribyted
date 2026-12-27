@@ -175,10 +175,11 @@ func TestErrno(t *testing.T) {
 // central directory downloads.
 type slowDirFs struct {
 	fs.Filesystem
-	release chan struct{}
+	listing, release chan struct{}
 }
 
 func (s *slowDirFs) ReadDir(p string) (map[string]fs.File, error) {
+	close(s.listing)
 	<-s.release
 	return s.Filesystem.ReadDir(p)
 }
@@ -190,29 +191,31 @@ func TestFileHandler_SlowListingDoesNotBlockReads(t *testing.T) {
 	mem := fs.NewMemory()
 	require.NoError(t, mem.Storage.Add(fs.NewMemoryFile([]byte("open already")), "/a.txt"))
 	require.NoError(t, mem.Storage.Add(fs.NewMemoryFile([]byte("opened later")), "/b.txt"))
-	slow := &slowDirFs{Filesystem: mem, release: make(chan struct{})}
+	slow := &slowDirFs{Filesystem: mem, listing: make(chan struct{}), release: make(chan struct{})}
+	defer close(slow.release)
 	fh := &fileHandler{fs: slow}
 
 	open, err := fh.OpenHolder("/a.txt")
 	require.NoError(t, err)
 
 	go func() { _, _ = fh.ListDir("/") }()
-	time.Sleep(50 * time.Millisecond)
-	go func() { _, _ = fh.OpenHolder("/b.txt") }()
-	time.Sleep(50 * time.Millisecond)
+	<-slow.listing
 
-	read := make(chan error, 1)
+	done := make(chan error, 2)
 	go func() {
-		_, err := fh.GetFile("/a.txt", open)
-		read <- err
+		_, err := fh.OpenHolder("/b.txt")
+		done <- err
+		_, err = fh.GetFile("/a.txt", open)
+		done <- err
 	}()
-	select {
-	case err := <-read:
-		require.NoError(t, err)
-	case <-time.After(time.Second):
-		t.Fatal("reading an open file waited for an unrelated directory listing")
+	for _, what := range []string{"opening", "reading"} {
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal(what + " a file waited for an unrelated directory listing")
+		}
 	}
-	close(slow.release)
 }
 
 // Asking for the context of a call without a mount crashes on Windows.

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -51,8 +52,14 @@ func TestServer_StartAndWatch(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = srv.Close() }()
 
-	// Wait for processing
-	time.Sleep(500 * time.Millisecond)
+	changedFrom := func(magnet string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			i := srv.Info()
+			return i.Magnet != magnet && i.State == SEEDING.String()
+		}, 20*time.Second, 10*time.Millisecond, "the magnet should follow what's in the folder")
+	}
+	changedFrom("")
 
 	info := srv.Info()
 	firstMagnet := info.Magnet
@@ -66,11 +73,7 @@ func TestServer_StartAndWatch(t *testing.T) {
 	err = os.WriteFile(dummyFile2, []byte("hello world 2"), 0o644)
 	require.NoError(t, err)
 
-	// wait for watcher to trigger magnet recreation
-	time.Sleep(2 * time.Second)
-
-	info2 := srv.Info()
-	require.NotEqual(t, firstMagnet, info2.Magnet, "magnet should be updated after new file")
+	changedFrom(firstMagnet)
 	// the torrent for the old contents is dropped, not left seeding beside the new one
 	require.Len(t, client.Torrents(), 1)
 
@@ -78,11 +81,10 @@ func TestServer_StartAndWatch(t *testing.T) {
 	// magnet again
 	sub := filepath.Join(serverFolder, "later")
 	require.NoError(t, os.Mkdir(sub, 0o755))
-	time.Sleep(2 * time.Second)
+	require.Eventually(t, func() bool { return slices.Contains(srv.fw.WatchList(), sub) }, 20*time.Second, 10*time.Millisecond)
 	afterMkdir := srv.Info().Magnet
 	require.NoError(t, os.WriteFile(filepath.Join(sub, "inside.txt"), []byte("inside"), 0o644))
-	time.Sleep(2 * time.Second)
-	require.NotEqual(t, afterMkdir, srv.Info().Magnet, "a change inside a new subfolder should update the magnet")
+	changedFrom(afterMkdir)
 	require.Len(t, client.Torrents(), 1)
 }
 
