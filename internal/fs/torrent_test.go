@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/anacrolix/torrent"
@@ -461,6 +462,12 @@ type stubTorrentReader struct {
 	inFlight atomic.Int64 // ReadContext calls not yet returned
 }
 
+// waitForReads waits until n reads are inside the stub.
+func (s *stubTorrentReader) waitForReads(t *testing.T, n int64) {
+	t.Helper()
+	require.Eventually(t, func() bool { return s.inFlight.Load() == n }, 5*time.Second, time.Millisecond)
+}
+
 func (s *stubTorrentReader) SetContext(context.Context)                {}
 func (s *stubTorrentReader) SetReadahead(int64)                        {}
 func (s *stubTorrentReader) SetReadaheadFunc(f torrent.ReadaheadFunc)  {}
@@ -591,8 +598,12 @@ func TestReadAtWrapper_SubsequentReadReturnsPoisonedAfterAbandon(t *testing.T) {
 // promptly when the holder abandons, not wedged for its own separate full
 // deadline counted from when it queued.
 func TestReadAtWrapper_QueuedReadReleasedWhenHolderAbandons(t *testing.T) {
+	synctest.Test(t, testQueuedReadReleasedWhenHolderAbandons)
+}
+
+func testQueuedReadReleasedWhenHolderAbandons(t *testing.T) {
 	block := make(chan struct{})
-	t.Cleanup(func() { close(block) })
+	defer close(block)
 	stub := &stubTorrentReader{block: block, data: []byte{0, 0, 0, 0}}
 
 	timeout := 400 * time.Millisecond
@@ -622,7 +633,7 @@ func TestReadAtWrapper_CloseDuringStuckRead(t *testing.T) {
 	r := newReadAtWrapper(stub, timeout, &readStats{}, zerolog.Nop())
 
 	go func() { _, _ = r.ReadAt(make([]byte, 4), 0) }()
-	time.Sleep(10 * time.Millisecond)
+	stub.waitForReads(t, 1)
 
 	start := time.Now()
 	err := r.Close()
@@ -653,13 +664,13 @@ func TestReadAtWrapper_CloseDuringNormalRead(t *testing.T) {
 		n, err := r.ReadAt(make([]byte, 4), 0)
 		readCh <- readOutcome{n, err}
 	}()
-	time.Sleep(10 * time.Millisecond)
+	stub.waitForReads(t, 1)
 
 	closeErrCh := make(chan error, 1)
 	go func() {
 		closeErrCh <- r.Close()
 	}()
-	time.Sleep(10 * time.Millisecond)
+	require.Eventually(t, r.(*readAtWrapper).closedFlag.Load, 5*time.Second, time.Millisecond)
 
 	close(release)
 
@@ -732,6 +743,10 @@ func TestTorrentFileHandle_RecoversAfterAbandonedRead(t *testing.T) {
 // *different* concurrent caller sharing the same handle, not just a caller
 // retrying after its own previous call.
 func TestTorrentFileHandle_ReadAtRetriesOnReaderPoisonedConcurrently(t *testing.T) {
+	synctest.Test(t, testReadAtRetriesOnReaderPoisonedConcurrently)
+}
+
+func testReadAtRetriesOnReaderPoisonedConcurrently(t *testing.T) {
 	block := make(chan struct{})
 	t.Cleanup(func() { close(block) })
 	stuckStub := &stubTorrentReader{block: block, data: []byte{0, 0, 0, 0}}
@@ -763,9 +778,8 @@ func TestTorrentFileHandle_ReadAtRetriesOnReaderPoisonedConcurrently(t *testing.
 		defer wg.Done()
 		_, err1 = h.ReadAt(make([]byte, 4), 0) // occupies sem, abandons at its deadline
 	}()
-	// The second read waits for sem for up to the same 1s timeout, so it must start well
-	// after the first: 20ms was within Windows' timer resolution, which sometimes fired
-	// its acquire timeout before the first read's deadline poisoned the reader.
+	// The second read waits for sem for up to the same 1s timeout, so it starts well after the
+	// first, whose deadline poisons the reader before the second's is up.
 	time.Sleep(500 * time.Millisecond)
 	go func() {
 		defer wg.Done()
@@ -786,6 +800,7 @@ func TestTorrentFile_StuckHandleDoesNotAffectOtherHandles(t *testing.T) {
 	block := make(chan struct{})
 	t.Cleanup(func() { close(block) })
 
+	stuck := &stubTorrentReader{block: block, data: []byte{0, 0, 0, 0}}
 	var calls atomic.Int64
 	tf := &torrentFile{
 		timeout: 1,
@@ -793,7 +808,7 @@ func TestTorrentFile_StuckHandleDoesNotAffectOtherHandles(t *testing.T) {
 		log:     zerolog.Nop(),
 		readerFunc: func() torrent.Reader {
 			if calls.Add(1) == 1 {
-				return &stubTorrentReader{block: block, data: []byte{0, 0, 0, 0}}
+				return stuck
 			}
 			return &stubTorrentReader{data: []byte("OK")}
 		},
@@ -803,7 +818,7 @@ func TestTorrentFile_StuckHandleDoesNotAffectOtherHandles(t *testing.T) {
 	h2 := tf.NewHandle()
 
 	go func() { _, _ = h1.ReadAt(make([]byte, 4), 0) }()
-	time.Sleep(20 * time.Millisecond)
+	stuck.waitForReads(t, 1)
 
 	buf := make([]byte, 2)
 	n, err := h2.ReadAt(buf, 0)

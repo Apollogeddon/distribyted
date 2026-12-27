@@ -27,8 +27,8 @@ func TestNextEpisode_FromTheLibraryFolder(t *testing.T) {
 	}
 	require.NoError(t, cfs.Create("/series/Show/Season 1/Show - S01E01.srt"))
 	// the links' own start-and-end preparing isn't what this checks
-	time.Sleep(50 * time.Millisecond)
 	for _, f := range eps {
+		require.Eventually(t, func() bool { return len(f.prepared()) == 1 }, 5*time.Second, time.Millisecond)
 		f.mu.Lock()
 		f.asked = nil
 		f.mu.Unlock()

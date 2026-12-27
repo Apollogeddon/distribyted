@@ -489,11 +489,14 @@ func TestContainer_SlowArchiveListingDoesNotBlockOtherPaths(t *testing.T) {
 	<-archive.reading
 
 	done := make(chan error, 3)
-	go func() { done <- c.Mkdir("/made") }()
-	// let the change queue up first, as it would behind a held read lock
-	time.Sleep(50 * time.Millisecond)
-	go func() { _, err := c.Open("/other/file.txt"); done <- err }()
-	go func() { _, err := c.Open("/route/plain.txt"); done <- err }()
+	go func() {
+		// the change comes first: it would wait behind a held read lock, and the rest behind it
+		done <- c.Mkdir("/made")
+		_, err := c.Open("/other/file.txt")
+		done <- err
+		_, err = c.Open("/route/plain.txt")
+		done <- err
+	}()
 	for range 3 {
 		select {
 		case err := <-done:

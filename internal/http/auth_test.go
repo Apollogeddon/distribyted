@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Apollogeddon/distribyted/internal/auth"
@@ -298,7 +299,11 @@ func TestAuthDisabled_AllowsEverything(t *testing.T) {
 }
 
 func TestSessionStore(t *testing.T) {
-	st := newSessionStore(5 * time.Millisecond)
+	synctest.Test(t, testSessionStore)
+}
+
+func testSessionStore(t *testing.T) {
+	st := newSessionStore(time.Hour)
 
 	sid, err := st.create()
 	require.NoError(t, err)
@@ -311,7 +316,11 @@ func TestSessionStore(t *testing.T) {
 
 	expiring, err := st.create()
 	require.NoError(t, err)
-	time.Sleep(10 * time.Millisecond)
+	time.Sleep(50 * time.Minute)
+	require.True(t, st.validate(expiring), "and each use starts the time again")
+	time.Sleep(50 * time.Minute)
+	require.True(t, st.validate(expiring))
+	time.Sleep(time.Hour + time.Second)
 	require.False(t, st.validate(expiring))
 }
 
