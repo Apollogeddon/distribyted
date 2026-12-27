@@ -49,8 +49,20 @@ var (
 	Build   = "none"
 )
 
+// what a test of a whole run stands in for
+var (
+	notifySignals = signal.Notify
+	exit          = os.Exit
+)
+
 func main() {
-	app := &cli.App{
+	if err := newApp().Run(os.Args); err != nil {
+		log.Fatal().Err(err).Msg("problem starting application")
+	}
+}
+
+func newApp() *cli.App {
+	return &cli.App{
 		Name:      "distribyted",
 		Usage:     "Torrent client with on-demand file downloading as a filesystem.",
 		ArgsUsage: "[config file]",
@@ -141,10 +153,6 @@ func main() {
 		},
 
 		HideHelpCommand: true,
-	}
-
-	if err := app.Run(os.Args); err != nil {
-		log.Fatal().Err(err).Msg("problem starting application")
 	}
 }
 
@@ -363,7 +371,7 @@ func load(configPath string, o overrides) error {
 	}
 
 	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, os.Interrupt, syscall.SIGINT, syscall.SIGTERM)
+	notifySignals(sigChan, os.Interrupt, syscall.SIGINT, syscall.SIGTERM)
 
 	var linkRetryWg sync.WaitGroup
 	done := make(chan struct{})
@@ -405,7 +413,7 @@ func load(configPath string, o overrides) error {
 			},
 		}.run()
 		log.Info().Msg("exiting")
-		os.Exit(0)
+		exit(0)
 	}()
 
 	go runtimeStatsLogger(done)

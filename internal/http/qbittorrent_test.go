@@ -52,10 +52,13 @@ type fakeFiles struct {
 func (f *fakeFiles) Files(string) ([]torrent.TorrentFile, error) { return f.files, f.err }
 
 func (f *fakeFiles) ListFiles(_ string, numbers []int, listed bool) error {
+	if f.err != nil {
+		return f.err
+	}
 	for _, n := range numbers {
 		f.files[n].Listed = listed
 	}
-	return f.err
+	return nil
 }
 
 func TestQBitTorrentFiles(t *testing.T) {
