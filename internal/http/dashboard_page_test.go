@@ -62,7 +62,7 @@ func TestDashboard_Loading(t *testing.T) {
 		loading:      func() dtorrent.LoadProgress { return progress },
 		waitingLinks: func() []string { return []string{"/films/a.mkv", "/films/b.mkv"} },
 	}}
-	d.ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(duneHash), name: "Dune"})
+	d.ss.Add("films", &mockTorrent{hash: metainfo.NewHashFromHex(mossHash), name: "Moss"})
 
 	st := d.stats(now, true)
 	require.Equal(t, "Starting: 1 of 5 torrents loaded.", st.State.Text)
@@ -139,7 +139,7 @@ func TestDashboard_LinksReadNowAndThen(t *testing.T) {
 	reads := 0
 	svc := &mockTorrentService{listLinksFunc: func() (map[string]string, error) {
 		reads++
-		return map[string]string{"/films/Dune (2021)/Dune.mkv": "/films/Dune/dune.mkv"}, nil
+		return map[string]string{"/films/Moss (2021)/Moss.mkv": "/films/Moss/moss.mkv"}, nil
 	}}
 	d := &dashboard{ss: dtorrent.NewStats(), svc: svc}
 	now := time.Now()
@@ -155,7 +155,7 @@ func TestDashboard_LinksReadNowAndThen(t *testing.T) {
 
 // Two streams keep their places whichever was read last.
 func TestPlayingViews_KeepTheirOrder(t *testing.T) {
-	a := dfs.ReadActivity{Hash: "aa", Path: "Arrival.mkv", Size: 10, Peers: 1}
+	a := dfs.ReadActivity{Hash: "aa", Path: "Harbour.mkv", Size: 10, Peers: 1}
 	b := dfs.ReadActivity{Hash: "bb", Path: "Brazil.mkv", Size: 10, Peers: 1}
 	stubBanner(t, []dfs.ReadActivity{a, b}, 0)
 	first := newPlayingViews(nil, nil, time.Now())

@@ -13,23 +13,23 @@ import (
 
 func searchStats() *dtorrent.Stats {
 	ss := dtorrent.NewStats()
-	ss.Add("radarr", &mockTorrent{hash: metainfo.NewHashFromHex("1111111111111111111111111111111111111111"), name: "Dune.Part.Two.2024.2160p"})
-	ss.Add("radarr", &mockTorrent{hash: metainfo.NewHashFromHex("2222222222222222222222222222222222222222"), name: "Arrival.2016.1080p"})
-	ss.Add("sonarr", &mockTorrent{hash: metainfo.NewHashFromHex("3333333333333333333333333333333333333333"), name: "Severance.S02.1080p"})
+	ss.Add("radarr", &mockTorrent{hash: metainfo.NewHashFromHex("1111111111111111111111111111111111111111"), name: "Moss.Part.Two.2024.2160p"})
+	ss.Add("radarr", &mockTorrent{hash: metainfo.NewHashFromHex("2222222222222222222222222222222222222222"), name: "Harbour.2016.1080p"})
+	ss.Add("sonarr", &mockTorrent{hash: metainfo.NewHashFromHex("3333333333333333333333333333333333333333"), name: "Tidemark.S02.1080p"})
 	return ss
 }
 
 // A search keeps the torrents whose name has every word typed, and the routes they're in.
 func TestRoutesPage_Search(t *testing.T) {
-	p := newRoutesPageFor(routesConf("radarr", "sonarr"), searchStats(), nil, "  1080P arrival ", "")
-	require.Equal(t, "1080P arrival", p.Query)
+	p := newRoutesPageFor(routesConf("radarr", "sonarr"), searchStats(), nil, "  1080P harbour ", "")
+	require.Equal(t, "1080P harbour", p.Query)
 	require.Equal(t, "name", p.Sort)
 	require.Equal(t, 1, p.Shown)
 	require.Equal(t, 3, p.Total)
 	require.Len(t, p.Routes, 1)
 	require.Equal(t, "radarr", p.Routes[0].Name)
 	require.Equal(t, 2, p.Routes[0].Total)
-	require.Equal(t, "Arrival.2016.1080p", p.Routes[0].Torrents[0].Name)
+	require.Equal(t, "Harbour.2016.1080p", p.Routes[0].Torrents[0].Name)
 
 	// with nothing typed, every route shows, empty or not
 	p = newRoutesPageFor(routesConf("radarr", "sonarr", "empty"), searchStats(), nil, "", "bogus")
@@ -67,17 +67,17 @@ func TestRoutesTable_SearchKeepsItsAddress(t *testing.T) {
 	require.NoError(t, err)
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/routes/table?q=dune&sort=newest&push=1", nil))
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/routes/table?q=moss&sort=newest&push=1", nil))
 	require.Equal(t, http.StatusOK, w.Code)
-	require.Equal(t, "/routes?q=dune&sort=newest", w.Header().Get("HX-Push-Url"))
+	require.Equal(t, "/routes?q=moss&sort=newest", w.Header().Get("HX-Push-Url"))
 	body := w.Body.String()
-	require.Contains(t, body, "Dune.Part.Two")
-	require.NotContains(t, body, "Severance")
-	require.Contains(t, body, `hx-get="/routes/table?q=dune&amp;sort=newest"`)
+	require.Contains(t, body, "Moss.Part.Two")
+	require.NotContains(t, body, "Tidemark")
+	require.Contains(t, body, `hx-get="/routes/table?q=moss&amp;sort=newest"`)
 	require.Contains(t, body, "1 of 3 torrents match")
 
 	w = httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/routes/table?q=dune&sort=newest", nil))
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/routes/table?q=moss&sort=newest", nil))
 	require.Empty(t, w.Header().Get("HX-Push-Url"))
 
 	w = httptest.NewRecorder()

@@ -32,7 +32,7 @@ const (
 
 type playingView struct {
 	ID string
-	// Title is the name the library knows the file by, such as "Dune Part Two (2024)", or the
+	// Title is the name the library knows the file by, such as "Moss Part Two (2024)", or the
 	// file's own name when nothing links to it; Source is its torrent's name.
 	Title, Source string
 	Status        health

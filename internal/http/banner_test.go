@@ -24,7 +24,7 @@ func TestBanner(t *testing.T) {
 	require.Empty(t, newBanner(now, now, nil), "nothing wrong, nothing shown")
 
 	stubBanner(t, []dfs.ReadActivity{
-		{Path: "Dune/dune.mkv", Waiting: 25 * time.Second, Peers: 3, Size: 10, LastRead: now},
+		{Path: "Moss/moss.mkv", Waiting: 25 * time.Second, Peers: 3, Size: 10, LastRead: now},
 		{Path: "Heat/heat.mkv", Peers: 0, Pos: 1, Size: 100, Ahead: 1 << 20, LastRead: now},
 		{Path: "Fine/fine.mkv", Peers: 9, Pos: 1, Size: 100, Ahead: 1 << 30, LastRead: now},
 	}, 3)
@@ -32,7 +32,7 @@ func TestBanner(t *testing.T) {
 
 	items := newBanner(now, now, waiting)
 	require.Len(t, items, 3, "links aren't mentioned while a start is still settling")
-	require.Equal(t, "“dune.mkv” has waited 25s for data.", items[0].Message)
+	require.Equal(t, "“moss.mkv” has waited 25s for data.", items[0].Message)
 	require.Equal(t, "“heat.mkv” is playing, but its torrent has no peers left.", items[1].Message)
 	require.Equal(t, "3 reads gave up waiting for data in the last hour.", items[2].Message)
 

@@ -36,8 +36,8 @@ func cachePiece(t *testing.T, fc *filecache.Cache, b byte, size int) {
 func TestCacheUsage(t *testing.T) {
 	fc, err := NewFileCache(t.TempDir())
 	require.NoError(t, err)
-	dune, heat := cacheTorrent("Dune", 0x10, 3), cacheTorrent("Heat", 0x40, 2)
-	ts := map[string]fs.Torrent{"dune": dune, "heat": heat}
+	moss, heat := cacheTorrent("Moss", 0x10, 3), cacheTorrent("Heat", 0x40, 2)
+	ts := map[string]fs.Torrent{"moss": moss, "heat": heat}
 
 	cachePiece(t, fc, 0x10, 100)
 	cachePiece(t, fc, 0x11, 100)
@@ -46,7 +46,7 @@ func TestCacheUsage(t *testing.T) {
 
 	u := GetCacheUsage(NewPieceCache(fc), ts)
 	require.Len(t, u.Torrents, 2)
-	require.Equal(t, "Dune", u.Torrents[0].Name)
+	require.Equal(t, "Moss", u.Torrents[0].Name)
 	require.Equal(t, int64(200), u.Torrents[0].Bytes)
 	require.Equal(t, 2, u.Torrents[0].Pieces)
 	require.False(t, u.Torrents[0].LastRead.IsZero())
@@ -54,9 +54,9 @@ func TestCacheUsage(t *testing.T) {
 	require.Equal(t, int64(7), u.OtherBytes)
 	require.Equal(t, 1, u.OtherPieces)
 
-	require.Equal(t, 2, EvictFromCache(NewPieceCache(fc), dune))
+	require.Equal(t, 2, EvictFromCache(NewPieceCache(fc), moss))
 	u = GetCacheUsage(NewPieceCache(fc), ts)
 	require.Len(t, u.Torrents, 1)
 	require.Equal(t, "Heat", u.Torrents[0].Name)
-	require.Zero(t, EvictFromCache(nil, dune))
+	require.Zero(t, EvictFromCache(nil, moss))
 }

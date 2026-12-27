@@ -16,14 +16,14 @@ import (
 
 func TestTitleOf(t *testing.T) {
 	for p, want := range map[string]string{
-		"/films/Arrival (2016)/Arrival (2016) 1080p.mkv":  "Arrival (2016)",
+		"/films/Harbour (2016)/Harbour (2016) 1080p.mkv":  "Harbour (2016)",
 		"/shows/Some Show/Season 01/Some Show S01E01.mkv": "Some Show",
 		"/shows/Some Show/Specials/Extra.mkv":             "Some Show",
-		"/films/Arrival (2016).mkv":                       "Arrival (2016)",
-		"/Arrival.mkv":                                    "Arrival",
-		"/shows/Season of the Witch/film.mkv":             "Season of the Witch",
-		"/films/Arrival (2016)/CD1/arrival.mkv":           "Arrival (2016)",
-		"/films/Arrival (2016)/Subs/arrival.en.srt":       "Arrival (2016)",
+		"/films/Harbour (2016).mkv":                       "Harbour (2016)",
+		"/Harbour.mkv":                                    "Harbour",
+		"/shows/Season of the Moss/film.mkv":              "Season of the Moss",
+		"/films/Harbour (2016)/CD1/harbour.mkv":           "Harbour (2016)",
+		"/films/Harbour (2016)/Subs/harbour.en.srt":       "Harbour (2016)",
 		"/films/Extras (2005)/film.mkv":                   "Extras (2005)",
 	} {
 		require.Equal(t, want, titleOf(p), p)

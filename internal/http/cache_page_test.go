@@ -48,7 +48,7 @@ func TestCachePage(t *testing.T) {
 	require.NoError(t, err)
 	fc.SetCapacity(4 << 20)
 	ss := dtorrent.NewStats()
-	ss.Add("radarr", newInfoTorrent(duneHash, "Dune", 0x10))
+	ss.Add("radarr", newInfoTorrent(mossHash, "Moss", 0x10))
 	cacheFile(t, fc, 0x10, 1<<20)
 	cacheFile(t, fc, 0x11, 1<<20)
 	cacheFile(t, fc, 0x77, 1000)
@@ -56,18 +56,18 @@ func TestCachePage(t *testing.T) {
 	r, err := NewHandler(dtorrent.NewPieceCache(fc), ss, nil, nil, nil, nil, "", routesConf("radarr"), "", nil)
 	require.NoError(t, err)
 	body := get(r, "/cache").Body.String()
-	require.Contains(t, body, "Dune")
+	require.Contains(t, body, "Moss")
 	require.Contains(t, body, "<strong>2.0 MiB</strong> <span>50%</span>")
 	require.Contains(t, body, "2 pieces")
-	require.Contains(t, body, `href="/routes/radarr/torrents/`+duneHash+`"`)
+	require.Contains(t, body, `href="/routes/radarr/torrents/`+mossHash+`"`)
 	require.Contains(t, body, "1000 B in 1 piece of torrents no longer loaded")
 	require.Contains(t, get(r, "/").Body.String(), `href="/cache"`, "the dashboard links to it")
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/cache/torrents/"+duneHash, nil))
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/cache/torrents/"+mossHash, nil))
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Contains(t, w.Header().Get("HX-Trigger"), "Freed 2 pieces")
-	require.NotContains(t, get(r, "/cache/list").Body.String(), "Dune")
+	require.NotContains(t, get(r, "/cache/list").Body.String(), "Moss")
 
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/cache/torrents/ffff", nil))
@@ -80,22 +80,22 @@ func TestCachePage_LibraryTitles(t *testing.T) {
 	require.NoError(t, err)
 	fc.SetCapacity(4 << 20)
 	ss := dtorrent.NewStats()
-	ss.Add("radarr", newInfoTorrent(duneHash, "Dune.2021.1080p", 0x10))
+	ss.Add("radarr", newInfoTorrent(mossHash, "Moss.2021.1080p", 0x10))
 	cacheFile(t, fc, 0x10, 1<<20)
 	s := &mockTorrentService{listLinksFunc: func() (map[string]string, error) {
-		return map[string]string{"/films/Dune (2021)/Dune.mkv": "/radarr/Dune.2021.1080p/dune.mkv"}, nil
+		return map[string]string{"/films/Moss (2021)/Moss.mkv": "/radarr/Moss.2021.1080p/moss.mkv"}, nil
 	}}
 
 	r, err := NewHandler(dtorrent.NewPieceCache(fc), ss, s, nil, nil, nil, "", routesConf("radarr"), "", nil)
 	require.NoError(t, err)
 	body := get(r, "/cache/list").Body.String()
-	require.Contains(t, body, `>Dune (2021)</a>`)
-	require.Contains(t, body, `<p class="release wide-only">Dune.2021.1080p</p>`)
-	require.Contains(t, body, "“Dune (2021)” has in the cache?")
+	require.Contains(t, body, `>Moss (2021)</a>`)
+	require.Contains(t, body, `<p class="release wide-only">Moss.2021.1080p</p>`)
+	require.Contains(t, body, "“Moss (2021)” has in the cache?")
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/cache/torrents/"+duneHash, nil))
-	require.Contains(t, w.Header().Get("HX-Trigger"), "Dune (2021)")
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/cache/torrents/"+mossHash, nil))
+	require.Contains(t, w.Header().Get("HX-Trigger"), "Moss (2021)")
 }
 
 // The Cache page says what was downloaded and why, how quickly opens got their first byte,
