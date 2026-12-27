@@ -60,6 +60,17 @@ tasks:
     desc: Run the unit tests only, skipping the integration tests
     cmds:
       - '{{.GOTESTSUM}} --junitfile junit-report.xml -- -short -coverprofile=coverage.out -covermode=atomic ./...'
+  test:clients:
+    desc: Run the qBittorrent API against a real client library, which this installs into bin/clients (needs Python 3.10 or later)
+    cmds:
+      - python3 -m venv bin/clients
+      - >-
+        bin/clients/bin/python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary :all:
+        -r internal/testenv/testdata/qbittorrent/requirements.txt
+      - go test -race -count=1 -v -run '^TestQBittorrent_' ./internal/testenv
+    env:
+      DISTRIBYTED_INTEGRATION: '1'
+      DISTRIBYTED_PYTHON: '{{.ROOT_DIR}}/bin/clients/bin/python'
   bench:
     desc: >-
       Run the performance and latency benchmarks. Compare two runs with benchstat: task bench > old.txt, change the code, task bench > new.txt, benchstat old.txt new.txt

@@ -22,8 +22,8 @@ concurrency:
 permissions:
   contents: read
 
-# Each job calls one of forgego's pipelines, so the run page reads <pipeline> / <stage>. Pull requests run
-# the checks (service, docker and website); main runs version, and on a release checks the service again
+# Each job but clients calls one of forgego's pipelines, so the run page reads <pipeline> / <stage>. Pull
+# requests run the checks (service, clients, docker and website); main runs version, and on a release checks the service again
 # before the native builds and the image ship; the docs site deploys from every change to main.
 jobs:
   # release-please, on main: the release pull request, and on its merge a draft release
@@ -58,6 +58,26 @@ jobs:
     permissions:
       contents: read
       pull-requests: write # Gitleaks lists a pull request's commits
+
+  # distribyted's qBittorrent API against a real client library, which the service pipeline's tests don't have
+  clients:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      # installs what requirements.txt pins, by hash
+      - run: go tool -modfile=.forgego/task/go.mod task test:clients
 
   # QEMU, as build/Dockerfile compiles cgofuse in each target platform's own image. A pull request builds
   # linux/amd64 alone, as emulating arm64 takes far longer, so a broken Dockerfile fails the checks; a
@@ -153,7 +173,7 @@ jobs:
 
   # Dependabot's pull requests: a review request, and a squash merge when the checks passed
   merge:
-    needs: [service, docker, website]
+    needs: [service, clients, docker, website]
     if: >-
       !cancelled() && github.event_name == 'pull_request' &&
       github.event.pull_request.user.login == 'dependabot[bot]'
