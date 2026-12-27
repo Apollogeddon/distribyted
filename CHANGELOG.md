@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.3](https://github.com/Apollogeddon/distribyted/compare/v1.8.2...v1.8.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* Answer qBittorrent clients as qBittorrent does ([#217](https://github.com/Apollogeddon/distribyted/issues/217)) ([f996577](https://github.com/Apollogeddon/distribyted/commit/f996577194e16538d0c0026284519f016dc09d47))
+
 ## [1.8.2](https://github.com/Apollogeddon/distribyted/compare/v1.8.1...v1.8.2) (2026-12-27)
 
 
