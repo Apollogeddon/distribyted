@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.1](https://github.com/Apollogeddon/distribyted/compare/v1.8.0...v1.8.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* Survive damaged archives and MP3 files, and remove torrents reliably ([#211](https://github.com/Apollogeddon/distribyted/issues/211)) ([0790c6a](https://github.com/Apollogeddon/distribyted/commit/0790c6a1edd0ca79bd2c1e0225608849d2e4f5b0))
+
 ## [1.8.0](https://github.com/Apollogeddon/distribyted/compare/v1.7.0...v1.8.0) (2026-12-26)
 
 
