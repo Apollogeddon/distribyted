@@ -81,6 +81,25 @@ func TestContainer_FailedChangesKeepTheEntry(t *testing.T) {
 	require.Len(t, files, 2)
 }
 
+// Removing a folder with something in it would leave what's inside listed nowhere, and its
+// torrent with a link nobody could find to remove.
+func TestContainer_FullFolderIsntRemoved(t *testing.T) {
+	c, err := NewContainerFs(nil)
+	require.NoError(t, err)
+	require.NoError(t, c.Create("/library/film/a.mkv"))
+	c.OnLinkRemoved(func(p string) { t.Errorf("recorded the removal of %s", p) })
+	for _, p := range []string{"/library", "/library/film"} {
+		require.ErrorIs(t, c.Remove(p), ErrNotEmpty)
+		require.ErrorIs(t, c.Rmdir(p), ErrNotEmpty)
+	}
+	require.ErrorIs(t, c.Rename("/library/film", "/library/moved"), ErrNotEmpty)
+	_, err = c.Open("/library/moved")
+	require.ErrorIs(t, err, os.ErrNotExist, "nothing is left at the new path")
+	files, err := c.ReadDir("/library/film")
+	require.NoError(t, err)
+	require.Contains(t, files, "a.mkv")
+}
+
 func TestMemory_FailedChanges(t *testing.T) {
 	m := NewMemory()
 	require.NoError(t, m.Create("/a"))

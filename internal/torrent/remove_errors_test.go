@@ -2,6 +2,7 @@ package torrent
 
 import (
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/anacrolix/torrent/metainfo"
@@ -192,4 +193,25 @@ func TestLoad_StoreThatCantForgetStillLoads(t *testing.T) {
 			require.Equal(t, []string{"films"}, f.stats.GetRoutesFromHash(removeHash))
 		})
 	}
+}
+
+// The files go from the route it's removed from, and stay in the other.
+func TestRemove_FilesGoFromThatRouteOnly(t *testing.T) {
+	db, err := loader.NewDB("")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	c, magnet, hash := packClient(t, db)
+	s := NewService(nil, db, NewStats(), c, 1, 1, true, false, nil)
+	require.NoError(t, s.AddMagnet("tv", magnet))
+	require.NoError(t, s.AddMagnet("other", magnet))
+
+	require.NoError(t, s.RemoveFromHash("tv", hash))
+	_, err = s.fss["/tv"].Open("/Pack/S1/E1.mkv")
+	require.ErrorIs(t, err, os.ErrNotExist)
+	_, err = s.fss["/other"].Open("/Pack/S1/E1.mkv")
+	require.NoError(t, err)
+
+	require.NoError(t, s.RemoveFromHash("other", hash))
+	_, err = s.fss["/other"].Open("/Pack/S1/E1.mkv")
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
