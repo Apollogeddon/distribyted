@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -158,6 +159,9 @@ func TestFileHandler_NoFileIsNotFound(t *testing.T) {
 }
 
 func TestHandler_MountPointThatCantBeMade(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder on a drive is left to WinFsp")
+	}
 	blocked := t.TempDir() + "/file"
 	require.NoError(t, os.WriteFile(blocked, nil, 0o600))
 	h := NewHandler(false, blocked+"/a/mount")
