@@ -10,6 +10,10 @@ enableGitInfo = false
 [markup.goldmark.renderer]
   unsafe = false
 
+# the theme's own colours for code, light and dark
+[markup.highlight]
+  noClasses = false
+
 [menu]
   [[menu.main]]
     name = "Docs"
@@ -40,3 +44,7 @@ enableGitInfo = false
 
 [params.footer]
   displayPoweredBy = false
+
+# FlexSearch from the site's assets, so the site builds without network access
+[params.search.flexsearch]
+  js = "forgego/flexsearch/flexsearch.bundle.min.js"

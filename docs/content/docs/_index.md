@@ -18,6 +18,16 @@ files and links.
 2. The torrent engine asks the swarm for only those pieces.
 3. The data goes straight to the application that asked for it.
 
+## What you need
+
+To see torrents as a folder, distribyted needs a FUSE driver:
+
+- **Linux:** the `fuse` or `fuse3` package.
+- **Windows:** [WinFsp](https://github.com/winfsp/winfsp).
+- **macOS:** [macFUSE](https://osxfuse.github.io/).
+
+WebDAV, HTTP and the web interface need nothing extra.
+
 ## Run it
 
 Download a binary from the [releases page](https://github.com/Apollogeddon/distribyted/releases),
