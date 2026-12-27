@@ -174,8 +174,11 @@ func (s *storage) AddFS(fs Filesystem, p string) error {
 		return os.ErrExist
 	}
 
+	if err := s.createParentLocked(p, &Dir{}, m); err != nil {
+		return err
+	}
 	s.filesystems[p] = fs
-	return s.createParentLocked(p, &Dir{}, m)
+	return nil
 }
 
 func (s *storage) Add(f File, p string) error {
@@ -201,24 +204,28 @@ func (s *storage) addLocked(f File, p string, m mounted) error {
 		return nil
 	}
 
-	ext := path.Ext(p)
-	if ffs := s.factories[ext]; ffs != nil {
-		fs, err := ffs(f)
-		if err != nil {
+	var archive Filesystem
+	if ffs := s.factories[path.Ext(p)]; ffs != nil {
+		var err error
+		if archive, err = ffs(f); err != nil {
 			return err
 		}
-
-		s.filesystems[p] = fs
-		s.sources[p] = f
-		f.SetIno(GenerateIno())
-		f.IncNlink()
-	} else {
-		s.files[p] = f
-		f.SetIno(GenerateIno())
-		f.IncNlink()
 	}
 
-	return s.createParentLocked(p, f, m)
+	// the parent comes first: under a file there's none to make, and an entry kept without one
+	// would be listed nowhere, yet still count as a link to its torrent
+	if err := s.createParentLocked(p, f, m); err != nil {
+		return err
+	}
+	if archive != nil {
+		s.filesystems[p] = archive
+		s.sources[p] = f
+	} else {
+		s.files[p] = f
+	}
+	f.SetIno(GenerateIno())
+	f.IncNlink()
+	return nil
 }
 
 // ErrNotEmpty is returned for removing or renaming a folder that still has entries.
