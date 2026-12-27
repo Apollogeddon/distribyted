@@ -18,6 +18,7 @@ import (
 	dtorrent "github.com/Apollogeddon/distribyted/internal/torrent"
 	"github.com/Apollogeddon/distribyted/internal/torrent/loader"
 	"github.com/Apollogeddon/distribyted/internal/webdav"
+	"github.com/anacrolix/dht/v2"
 	"github.com/anacrolix/dht/v2/bep44"
 	"github.com/anacrolix/missinggo/v2/filecache"
 	atorrent "github.com/anacrolix/torrent"
@@ -26,7 +27,7 @@ import (
 )
 
 // noopBEP44Store is a bep44.Store that does nothing.
-// DHT is disabled in all testenv apps, so the store is never called.
+// DHT is disabled in testenv apps, or on with no nodes to ask, so the store is never called.
 // Using a no-op avoids opening a badger DB whose internal goroutines
 // (updateSize) can deadlock SignalAndWait under -race.
 type noopBEP44Store struct{}
@@ -145,6 +146,8 @@ func NewTestAppProductionStorage() (*TestApp, error) {
 type testAppOption struct {
 	torrent func(*config.TorrentGlobal)
 	client  func(*atorrent.Client)
+	// clientConfig changes what the torrent client is built from
+	clientConfig func(*atorrent.ClientConfig)
 	// cacheCapacity, if not 0, limits the production storage's piece cache to this many bytes,
 	// with the capacity told to the client and the reads guarded, as cmd/distribyted does
 	cacheCapacity int64
@@ -198,6 +201,22 @@ func NewTestAppSwarm(s *Swarm, dir string, mod func(*config.TorrentGlobal)) (*Te
 		app.KeepTempDir = dir != ""
 	}
 	return app, err
+}
+
+// NewTestAppDHT is NewTestApp with DHT on, as it is by default, but no nodes to start from, so it
+// stays offline. An add waits a second for a magnet's metadata, then goes on without it.
+func NewTestAppDHT() (*TestApp, error) {
+	return newTestApp("", nil, true, false, false, false, nil, testAppOption{
+		torrent: func(t *config.TorrentGlobal) {
+			t.DisableDHT = false
+			t.AddTimeout = 1
+		},
+		clientConfig: func(cc *atorrent.ClientConfig) {
+			cc.DhtStartingNodes = func(string) dht.StartingNodesGetter {
+				return func() ([]dht.Addr, error) { return nil, nil }
+			}
+		},
+	})
 }
 
 func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDialer bool, resourcePieces bool, responsiveReads bool, httpDialContext func(ctx context.Context, network, addr string) (net.Conn, error), opts ...testAppOption) (*TestApp, error) {
@@ -341,7 +360,7 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 		st = ls
 	}
 
-	// DHT is disabled in tests so the store is never called; use a no-op to
+	// The store is never called (see noopBEP44Store); use a no-op to
 	// avoid opening a badger DB whose internal goroutines can hang on close.
 	fis := noopBEP44Store{}
 
@@ -354,6 +373,11 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 	clientOpts := []func(*atorrent.ClientConfig){func(cc *atorrent.ClientConfig) { cc.KeepAliveTimeout = writerWakeInterval }}
 	if httpDialContext != nil {
 		clientOpts = append(clientOpts, func(cc *atorrent.ClientConfig) { cc.HTTPDialContext = httpDialContext })
+	}
+	for _, o := range opts {
+		if o.clientConfig != nil {
+			clientOpts = append(clientOpts, o.clientConfig)
+		}
 	}
 	c, err := dtorrent.NewClient(st, fis, conf.Torrent, id, clientOpts...)
 	if err != nil {

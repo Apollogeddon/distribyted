@@ -47,6 +47,10 @@ type TorrentStats struct {
 	AgeSeconds float64 `json:"ageSeconds"`
 	// Added is when someone added the torrent, over restarts, or zero when that isn't known.
 	Added time.Time `json:"-"`
+	// Loaded is when it was added to this process, which AgeSeconds counts from.
+	Loaded time.Time `json:"-"`
+	// LastTransfer is the latest sample that found data had moved to or from peers, or zero.
+	LastTransfer time.Time `json:"-"`
 	// Size is all its files, or 0 until its metadata arrives.
 	Size int64 `json:"-"`
 }
@@ -86,6 +90,7 @@ type stat struct {
 	seeders            int
 	time               time.Time
 	interval           time.Duration
+	lastTransfer       time.Time
 }
 
 type Stats struct {
@@ -349,7 +354,8 @@ func (s *Stats) stats(now time.Time, t fs.Torrent, chunks bool) *TorrentStats {
 	if !ok {
 		return &TorrentStats{}
 	}
-	ts.AgeSeconds = now.Sub(s.addedAt[hash]).Seconds()
+	ts.Loaded = s.addedAt[hash]
+	ts.AgeSeconds = now.Sub(ts.Loaded).Seconds()
 	cur := prev
 	// sample at most every gap; a sooner read gets the latest sample unchanged
 	if prev.time.IsZero() || now.Sub(prev.time) >= gap {
@@ -369,6 +375,10 @@ func (s *Stats) stats(now time.Time, t fs.Torrent, chunks bool) *TorrentStats {
 			interval:           now.Sub(since),
 			peers:              st.TotalPeers,
 			seeders:            st.ConnectedSeeders,
+			lastTransfer:       prev.lastTransfer,
+		}
+		if cur.downloadBytes > 0 || cur.uploadBytes > 0 {
+			cur.lastTransfer = now
 		}
 		s.previousStats[hash] = cur
 	}
@@ -378,6 +388,7 @@ func (s *Stats) stats(now time.Time, t fs.Torrent, chunks bool) *TorrentStats {
 	ts.Peers = cur.peers
 	ts.Seeders = cur.seeders
 	ts.TimePassed = cur.interval.Seconds()
+	ts.LastTransfer = cur.lastTransfer
 	var totalPieces int
 	if chunks {
 		var pch []*PieceChunk

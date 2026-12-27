@@ -75,18 +75,19 @@ Every route but `/login`, `/api/v2/auth/login`, `/healthz` and `/readyz` needs a
 
 ### qBittorrent-compatible API
 
-Under `/api/v2`, for Radarr, Sonarr and Prowlarr:
+Under `/api/v2`, for Radarr, Sonarr, Prowlarr and other clients of qBittorrent. It reports itself as qBittorrent 4.3.5. Pausing or resuming a torrent, and changing its category, are accepted but do nothing: a torrent stays in the route it was added to, and only downloads what's read.
 
 | Route | What it does |
 | --- | --- |
 | `/auth/login`, `POST /auth/logout` | Signs in against `http.user` and `http.pass`, and out. |
-| `/app/version`, `/app/webapiVersion`, `/app/preferences` | The version and preferences a client checks, with the mount as the save path. `POST /app/setPreferences` is accepted and changes nothing. |
+| `/app/version`, `/app/webapiVersion`, `/app/preferences` | The version and preferences a client checks, with the mount as the save path and `dht` on unless `torrent.disable_dht` turns it off. Radarr and Sonarr refuse magnets without trackers when it's off. `POST /app/setPreferences` is accepted and changes nothing. |
 | `/transfer/info`, `/transfer/speedLimitsMode` | Transfer speeds and totals, and the speed limits mode. `POST /transfer/toggleSpeedLimitsMode` is accepted and changes nothing. |
-| `/torrents/info` | The torrents, filtered by `category`. |
+| `/torrents/info` | The torrents, narrowed by `hashes` (`hash1\|hash2`), `category` (an empty one matches torrents without a route) and `filter`, ordered by `sort` and `reverse`, and paged by `limit` and `offset`. A torrent is `metaDL` until its metadata arrives, then `uploading`, which clients take as complete: `filter` finds the first as `downloading` and the second as `completed` or `seeding`. |
+| `/torrents/properties` | The details of the torrent `hash`: its save path, size, pieces, peers and dates. Its seeding time counts from when it was added. |
 | `/torrents/files` | The files of the torrent `hash`. A `priority` of `0` marks one that its folder leaves out. |
 | `POST /torrents/filePrio` | Has the folder of the torrent `hash` leave out the files numbered in `id` (`0\|2\|5`) when `priority` is `0`, or list them again. A client can choose a few episodes of a season pack this way, so nothing reads the others. A file left out still opens by its path, so links to it go on working. |
 | `/torrents/categories`, `POST /torrents/createCategory`, `POST /torrents/removeCategories` | Categories: one for each route, plus those a client creates. |
-| `POST /torrents/add` | Adds the magnets in `urls`, and `.torrent` files uploaded in the form, to the route named by `category` (`torrents` when it's empty). |
+| `POST /torrents/add` | Adds the magnets in `urls`, and `.torrent` files uploaded in the form under any field name, to the route named by `category` (`torrents` when it's empty). |
 | `POST /torrents/delete` | Removes the torrents in `hashes`, loaded or not, skipping any that aren't here. One from the configuration file or a watched folder can't be removed, as the next start would add it again: it answers `500` once that torrent has loaded, and is skipped before then. |
 | `/sync/maindata` | The torrents and categories in one response, for clients that poll it. |
 | `POST /torrents/setCategory`, `/torrents/addTags`, `/torrents/pause`, `/torrents/resume` | Accepted and change nothing. |

@@ -282,3 +282,27 @@ func TestStats_DelKeepsOtherRoutes(t *testing.T) {
 	_, err = s.Stats(hash.String())
 	require.ErrorIs(t, err, ErrTorrentNotFound)
 }
+
+// The last transfer is the latest sample in which data moved, and stays while the torrent idles.
+func TestStats_LastTransfer(t *testing.T) {
+	s := NewStats()
+	var st torrent.TorrentStats
+	mt := &mockTorrent{hash: metainfo.Hash{1}, statsFunc: func() torrent.TorrentStats { return st }}
+	s.Add("route", mt)
+	loaded := s.addedAt[mt.hash.HexString()]
+	at := func(now time.Time) time.Time {
+		ts := s.stats(now, mt, false)
+		require.Equal(t, loaded, ts.Loaded)
+		return ts.LastTransfer
+	}
+
+	require.True(t, at(loaded.Add(time.Minute)).IsZero())
+	st.BytesReadData.Add(1)
+	down := loaded.Add(2 * time.Minute)
+	require.Equal(t, down, at(down))
+	require.Equal(t, down, at(loaded.Add(3*time.Minute)))
+	st.BytesWrittenData.Add(1)
+	up := loaded.Add(4 * time.Minute)
+	require.Equal(t, up, at(up))
+	require.Equal(t, up, at(up.Add(time.Second)), "a sample that's read again")
+}

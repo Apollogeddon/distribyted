@@ -129,3 +129,20 @@ updates:
     # build tooling only, so no release
     commit-message:
       prefix: "chore(deps)"
+
+  # 5. The Python client library the qBittorrent API is tested with
+  - package-ecosystem: "pip"
+    directory: "/internal/testenv/testdata/qbittorrent"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+    groups:
+      clients:
+        patterns:
+          - "*"
+    # tests only, so no release
+    commit-message:
+      prefix: "chore(deps)"
