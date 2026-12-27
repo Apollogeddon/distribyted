@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.2](https://github.com/Apollogeddon/distribyted/compare/v1.8.1...v1.8.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* Keep a damaged 7z file from crashing Windows ([#213](https://github.com/Apollogeddon/distribyted/issues/213)) ([851fb5c](https://github.com/Apollogeddon/distribyted/commit/851fb5c36ed46c7ec35e12628e24439c76fcbc0a))
+
 ## [1.8.1](https://github.com/Apollogeddon/distribyted/compare/v1.8.0...v1.8.1) (2026-12-27)
 
 
