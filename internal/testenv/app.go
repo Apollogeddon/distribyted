@@ -15,6 +15,7 @@ import (
 	"github.com/Apollogeddon/distribyted/internal/config"
 	"github.com/Apollogeddon/distribyted/internal/fs"
 	dhttp "github.com/Apollogeddon/distribyted/internal/http"
+	"github.com/Apollogeddon/distribyted/internal/testport"
 	dtorrent "github.com/Apollogeddon/distribyted/internal/torrent"
 	"github.com/Apollogeddon/distribyted/internal/torrent/loader"
 	"github.com/Apollogeddon/distribyted/internal/webdav"
@@ -400,7 +401,9 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 			clientOpts = append(clientOpts, o.clientConfig)
 		}
 	}
-	c, err := dtorrent.NewClient(st, fis, conf.Torrent, id, clientOpts...)
+	c, err := testport.Listen(func(port int) (*atorrent.Client, error) {
+		return dtorrent.NewClient(st, fis, conf.Torrent, id, append(clientOpts, listenOn(port))...)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -579,4 +582,8 @@ func (a *TestApp) Close() {
 	if a.TempDir != "" && !a.KeepTempDir {
 		_ = os.RemoveAll(a.TempDir)
 	}
+}
+
+func listenOn(port int) func(*atorrent.ClientConfig) {
+	return func(c *atorrent.ClientConfig) { c.ListenPort = port }
 }

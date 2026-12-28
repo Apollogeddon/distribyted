@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Apollogeddon/distribyted/internal/fs"
+	"github.com/Apollogeddon/distribyted/internal/testport"
 )
 
 func TestMergePeers(t *testing.T) {
@@ -150,7 +151,11 @@ func (a *silentAnnounce) Peers() <-chan dht.PeersValues { return a.peers }
 
 func TestClientWrapper_SearchDHT(t *testing.T) {
 	add := func(private bool) (ClientWrapper, *torrent.Torrent, silentDHT) {
-		client, err := torrent.NewClient(torrent.TestingConfig(t))
+		client, err := testport.Listen(func(port int) (*torrent.Client, error) {
+			cfg := torrent.TestingConfig(t)
+			cfg.ListenPort = port
+			return torrent.NewClient(cfg)
+		})
 		require.NoError(t, err)
 		t.Cleanup(func() { client.Close() })
 		b, err := bencode.Marshal(metainfo.Info{Name: "film", PieceLength: 16384, Pieces: make([]byte, 20), Length: 10, Private: &private})

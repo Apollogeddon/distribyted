@@ -14,6 +14,7 @@ import (
 
 	"github.com/Apollogeddon/distribyted/internal/config"
 	"github.com/Apollogeddon/distribyted/internal/fs"
+	"github.com/Apollogeddon/distribyted/internal/testport"
 	dtorrent "github.com/Apollogeddon/distribyted/internal/torrent"
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/bencode"
@@ -73,13 +74,17 @@ func TestThrottledDialer_HTTPDialContext_ThrottlesWebseedFetches(t *testing.T) {
 	id, err := dtorrent.GetOrCreatePeerID(filepath.Join(t.TempDir(), "ID"))
 	require.NoError(t, err)
 
-	c, err := dtorrent.NewClient(
-		storage.NewFile(t.TempDir()),
-		noopBEP44Store{},
-		&config.TorrentGlobal{DisableDHT: true, DisableUPnP: true, DisableIPv6: true, ListenPort: -1},
-		id,
-		func(cc *torrent.ClientConfig) { cc.HTTPDialContext = dialCtx },
-	)
+	st := storage.NewFile(t.TempDir())
+	c, err := testport.Listen(func(port int) (*torrent.Client, error) {
+		return dtorrent.NewClient(
+			st,
+			noopBEP44Store{},
+			&config.TorrentGlobal{DisableDHT: true, DisableUPnP: true, DisableIPv6: true},
+			id,
+			listenOn(port),
+			func(cc *torrent.ClientConfig) { cc.HTTPDialContext = dialCtx },
+		)
+	})
 	require.NoError(t, err)
 	defer c.Close()
 
