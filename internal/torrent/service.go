@@ -1053,8 +1053,8 @@ func (s *Service) removeEverywhere(h, asking string, files removal) error {
 	switch {
 	case len(saves) == 0:
 	case files == removeLinked:
-		// only the stream was deleted
-		routes = slices.DeleteFunc(routes, func(r string) bool { return slices.Contains(saves, r) })
+		// only the stream was deleted: a route's download is left to its app
+		routes = slices.DeleteFunc(routes, func(r string) bool { return s.savedFor(r, h) })
 	case slices.Contains(saves, asking):
 		routes = []string{asking}
 	default:
