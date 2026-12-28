@@ -4,6 +4,7 @@ package torrent
 
 import (
 	"errors"
+	"os"
 	"syscall"
 )
 
@@ -18,4 +19,10 @@ func freeSpace(dir string) (int64, bool) {
 
 func isDiskFull(err error) bool {
 	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
+}
+
+// linkedElsewhere reports whether a file has another name on the disk, if that can be told.
+func linkedElsewhere(fi os.FileInfo) bool {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && st.Nlink > 1
 }

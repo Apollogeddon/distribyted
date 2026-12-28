@@ -2,6 +2,7 @@ package torrent
 
 import (
 	"errors"
+	"os"
 	"syscall"
 	"unsafe"
 )
@@ -23,3 +24,6 @@ func isDiskFull(err error) bool {
 	const errorHandleDiskFull, errorDiskFull = syscall.Errno(39), syscall.Errno(112)
 	return errors.Is(err, errorHandleDiskFull) || errors.Is(err, errorDiskFull)
 }
+
+// linkedElsewhere can't tell here, so a saved file stays.
+func linkedElsewhere(os.FileInfo) bool { return false }

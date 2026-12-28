@@ -455,7 +455,7 @@ func load(configPath string, o overrides) error {
 	}()
 
 	cfs.OnLastReferenceRemoved(func(hash string) {
-		if err := ts.RemoveFromHashOnly(hash); err != nil {
+		if err := ts.RemoveUnlinked(hash); err != nil {
 			log.Warn().Err(err).Str(dlog.KeyHash, hash).Msg("problem removing torrent after its last reference was deleted")
 		}
 	})

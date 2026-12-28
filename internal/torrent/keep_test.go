@@ -143,7 +143,7 @@ func TestDiskCopy_SettlesAFileThatWasGettingItsName(t *testing.T) {
 	f, _ = d.file(0)
 	require.Equal(t, stagePart, f.Stage)
 	require.ErrorContains(t, giveName(root, part, name), "a is already there")
-	require.NoError(t, d.remove(true))
+	require.NoError(t, d.remove(removeAll))
 	b, err := root.ReadFile(local(name))
 	require.NoError(t, err)
 	require.Equal(t, "mine", string(b))
@@ -203,7 +203,7 @@ func TestService_ForgetsTheCopiesOfTorrentsNoLongerLoaded(t *testing.T) {
 	require.NoError(t, s.KeepCopies(nil, KeepOptions{Edges: t.TempDir()}))
 	t.Cleanup(s.StopKeeping)
 	require.Contains(t, s.Keeps(), hash)
-	s.keeper.torrentRemoved(hash, false)
+	s.keeper.torrentRemoved(hash, removeUnfinished)
 	require.Empty(t, s.Keeps())
 	require.NotContains(t, db.Kept, hash)
 }

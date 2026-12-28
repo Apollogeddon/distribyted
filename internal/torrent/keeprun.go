@@ -549,7 +549,7 @@ func (r *copyRun) finish() error {
 	r.k.save(r.j)
 	if old != nil {
 		r.k.cache.dropKept(func(p keptPiece) bool { c, ok := p.(copyPiece); return ok && c.d == old })
-		if err := old.remove(true); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := old.remove(removeAll); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			r.k.s.log.Warn().Err(err).Str(dlog.KeyHash, r.j.hash).Str("location", old.location).Msg("removing a moved torrent's old files")
 		}
 	}

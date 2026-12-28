@@ -440,7 +440,7 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 	})
 	dtorrent.PersistLinks(ts, cfs)
 	cfs.OnLastReferenceRemoved(func(hash string) {
-		_ = ts.RemoveFromHashOnly(hash)
+		_ = ts.RemoveUnlinked(hash)
 	})
 	ts.OnTorrentRemoved(func(h string) {
 		cfs.RemoveByHash(h)

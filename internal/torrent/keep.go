@@ -511,7 +511,7 @@ func (k *keeper) trim(j *keepJob) bool {
 func (k *keeper) discard(j *keepJob) {
 	d := j.copy()
 	k.cache.dropKept(func(p keptPiece) bool { c, ok := p.(copyPiece); return ok && c.d == d })
-	if err := d.remove(true); err != nil {
+	if err := d.remove(removeAll); err != nil {
 		k.s.log.Warn().Err(err).Str(dlog.KeyHash, j.hash).Msg("removing an unfinished copy")
 	}
 }
@@ -575,9 +575,8 @@ func (d *diskCopy) forgetUnheld() {
 	}
 }
 
-// torrentRemoved forgets a torrent that's gone, with the files written for it when deleteFiles is
-// set. Without, those that are finished stay.
-func (k *keeper) torrentRemoved(hash string, deleteFiles bool) {
+// torrentRemoved forgets a torrent that's gone, with the files written for it that which says.
+func (k *keeper) torrentRemoved(hash string, which removal) {
 	k.ops.Lock()
 	defer k.ops.Unlock()
 	j, err := k.hold(hash)
@@ -596,7 +595,7 @@ func (k *keeper) torrentRemoved(hash string, deleteFiles bool) {
 		if d == nil {
 			continue
 		}
-		if err := d.remove(deleteFiles); err != nil {
+		if err := d.remove(which); err != nil {
 			k.s.log.Warn().Err(err).Str(dlog.KeyHash, hash).Str("location", d.location).Msg("removing a torrent's files from the disk")
 		}
 	}

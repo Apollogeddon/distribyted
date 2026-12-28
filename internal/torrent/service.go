@@ -625,7 +625,7 @@ func (s *Service) forgetUnloaded(loaded map[string]bool) {
 		}
 		s.forgetAdded(h)
 		if s.keeper != nil {
-			s.keeper.torrentRemoved(h, false)
+			s.keeper.torrentRemoved(h, removeUnfinished)
 		}
 	}
 }
@@ -863,12 +863,12 @@ func isClosed(t fs.Torrent) bool {
 // RemoveFromHash removes a torrent from a route and from the database, whether or not it has
 // loaded. One that's only in the configuration file or a watched folder can't be removed.
 func (s *Service) RemoveFromHash(r, h string) error {
-	return s.removeFromHash(r, h, false)
+	return s.removeFromHash(r, h, removeUnfinished)
 }
 
-// removeFromHash is RemoveFromHash. When no route has the torrent any more, deleteFiles removes
-// the files that were saved to disk for it too.
-func (s *Service) removeFromHash(r, h string, deleteFiles bool) error {
+// removeFromHash is RemoveFromHash. When no route has the torrent any more, files is which of
+// those saved to disk for it go too.
+func (s *Service) removeFromHash(r, h string, files removal) error {
 	if err := config.ValidateRouteName(r); err != nil {
 		return err
 	}
@@ -886,7 +886,7 @@ func (s *Service) removeFromHash(r, h string, deleteFiles bool) error {
 		f(h)
 	}
 	if s.keeper != nil && len(s.s.GetRoutesFromHash(h)) == 0 {
-		s.keeper.torrentRemoved(h, deleteFiles)
+		s.keeper.torrentRemoved(h, files)
 	}
 	return nil
 }
@@ -973,15 +973,22 @@ func (s *Service) takeOut(r, h string) ([]func(string), error) {
 // RemoveFromHashOnly removes a torrent by its hash alone, from every route that it's in, stored in
 // or being added to. It fails with ErrTorrentNotFound when there's nothing of it to remove.
 func (s *Service) RemoveFromHashOnly(h string) error {
-	return s.removeEverywhere(h, false)
+	return s.removeEverywhere(h, removeUnfinished)
 }
 
 // RemoveWithFiles is RemoveFromHashOnly, and removes the files that were saved to disk for it.
 func (s *Service) RemoveWithFiles(h string) error {
-	return s.removeEverywhere(h, true)
+	return s.removeEverywhere(h, removeAll)
 }
 
-func (s *Service) removeEverywhere(h string, deleteFiles bool) error {
+// RemoveUnlinked is RemoveFromHashOnly for a torrent whose last link in the mount was deleted. A file
+// saved to disk that was hard linked elsewhere, as Radarr and Sonarr do, goes too: that link is the
+// one to keep, and with this one left, deleting it wouldn't free any space.
+func (s *Service) RemoveUnlinked(h string) error {
+	return s.removeEverywhere(h, removeLinked)
+}
+
+func (s *Service) removeEverywhere(h string, files removal) error {
 	routes, err := s.db.RoutesOf(h)
 	if err != nil {
 		return err
@@ -1000,7 +1007,7 @@ func (s *Service) removeEverywhere(h string, deleteFiles bool) error {
 	slices.Sort(routes)
 	var errs []error
 	for _, r := range slices.Compact(routes) {
-		errs = append(errs, s.removeFromHash(r, h, deleteFiles))
+		errs = append(errs, s.removeFromHash(r, h, files))
 	}
 	return errors.Join(errs...)
 }

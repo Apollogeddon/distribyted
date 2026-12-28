@@ -452,7 +452,7 @@ func (d *diskCopy) trim() (bool, error) {
 		if kept(f) {
 			continue
 		}
-		errs = append(errs, d.removeFile(root, i, true))
+		errs = append(errs, d.removeFile(root, i, removeAll))
 		d.mu.Lock()
 		delete(d.files, i)
 		d.mu.Unlock()
@@ -460,9 +460,19 @@ func (d *diskCopy) trim() (bool, error) {
 	return true, errors.Join(errs...)
 }
 
-// remove removes the copy's unfinished files and, with finished, those written that nobody has
-// changed since, then the folders it made that are now empty.
-func (d *diskCopy) remove(finished bool) error {
+// removal is which of the files written for a torrent go when it does.
+type removal int
+
+const (
+	removeUnfinished removal = iota
+	// removeLinked is those too that have another name on the disk, which is what's left of them.
+	removeLinked
+	removeAll
+)
+
+// remove removes the copy's unfinished files and which of those written that nobody has changed
+// since, then the folders it made that are now empty.
+func (d *diskCopy) remove(which removal) error {
 	root, err := d.open(d.location)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -473,7 +483,7 @@ func (d *diskCopy) remove(finished bool) error {
 	defer root.Close()
 	var errs []error
 	for _, i := range d.numbers() {
-		errs = append(errs, d.removeFile(root, i, finished))
+		errs = append(errs, d.removeFile(root, i, which))
 	}
 	d.mu.RLock()
 	dirs := slices.Clone(d.dirs)
@@ -488,20 +498,22 @@ func (d *diskCopy) remove(finished bool) error {
 	return errors.Join(errs...)
 }
 
-func (d *diskCopy) removeFile(root *os.Root, i int, finished bool) error {
+func (d *diskCopy) removeFile(root *os.Root, i int, which removal) error {
 	f, _ := d.file(i)
 	if f.Stage != stageDone {
 		if err := ignoreMissing(root.Remove(local(d.partPath(i, f.Path)))); err != nil {
 			return err
 		}
 	}
-	if f.Stage == stagePart || f.Stage == stageDone && !finished {
+	if f.Stage == stagePart || f.Stage == stageDone && which == removeUnfinished {
 		return nil
 	}
 	fi, err := root.Lstat(local(f.Path))
 	switch {
 	case err != nil:
 		return ignoreMissing(err)
+	case f.Stage == stageDone && which == removeLinked && !linkedElsewhere(fi):
+		return nil
 	case f.is(fi):
 		return root.Remove(local(f.Path))
 	case f.Stage == stageNaming: // someone else's, which is why it didn't get its name

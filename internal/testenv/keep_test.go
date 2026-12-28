@@ -459,6 +459,48 @@ func TestKeep_DeletingTheTorrentLeavesTheFiles(t *testing.T) {
 	require.Len(t, e.onDisk(), 4)
 }
 
+// A library has the files under names of its own, which are never touched.
+func TestKeep_LeavesTheLibraryItsOwnCopy(t *testing.T) {
+	for name, remove := range map[string]func(e *keepEnv, hash string){
+		"deleted with its files": func(e *keepEnv, hash string) {
+			status, _ := e.post("delete", url.Values{"hashes": {hash}, "deleteFiles": {"true"}})
+			require.Equal(t, http.StatusOK, status)
+		},
+		"its last link deleted": func(e *keepEnv, hash string) { require.NoError(t, e.app.Service.RemoveUnlinked(hash)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newKeepEnv(t)
+			e.start()
+			files, e01, _, _ := keepPack()
+			hash := e.add("Pack", files)
+			e.setLocation(hash, e.folder)
+			e.waitState(hash, "uploading")
+			library := filepath.Join(filepath.Dir(e.folder), "library")
+			require.NoError(t, os.MkdirAll(library, 0o755))
+			linked, copied := filepath.Join(library, "linked.mkv"), filepath.Join(library, "copied.mkv")
+			if err := os.Link(filepath.Join(e.folder, "Pack", "E01.mkv"), linked); err != nil {
+				t.Skip("no hard links here:", err)
+			}
+			second, err := os.ReadFile(filepath.Join(e.folder, "Pack", "E02.mkv"))
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(copied, second, 0o600))
+
+			remove(e, hash)
+			require.NoFileExists(t, filepath.Join(e.folder, "Pack", "E01.mkv"))
+			for file, want := range map[string][]byte{linked: e01, copied: second} {
+				got, err := os.ReadFile(file)
+				require.NoError(t, err)
+				require.True(t, bytes.Equal(want, got), file)
+			}
+			left := []string{}
+			if name == "its last link deleted" {
+				left = []string{"Pack/E02.mkv", "Pack/extra/empty", "Pack/extra/note.txt"} // the only ones of those, for all it knows
+			}
+			require.ElementsMatch(t, left, e.onDisk())
+		})
+	}
+}
+
 func TestKeep_AnswersAsQBittorrentDoes(t *testing.T) {
 	e := newKeepEnv(t)
 	e.start()
