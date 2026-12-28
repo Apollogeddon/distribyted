@@ -50,6 +50,9 @@ type copyFile struct {
 	// Kept is whether the copy was finished with it, so that giving up on adding to that copy
 	// leaves it.
 	Kept bool `json:"kept,omitempty"`
+	// Adopted is a file that was there before, and turned out to be the torrent's. It's someone
+	// else's, so it's never removed.
+	Adopted bool `json:"adopted,omitempty"`
 }
 
 func (f *copyFile) is(fi os.FileInfo) bool {
@@ -156,6 +159,30 @@ func (d *diskCopy) setFile(i int, f copyFile) {
 		d.files = map[int]*copyFile{}
 	}
 	d.files[i] = &f
+}
+
+// finished reports whether the copy has, or is about to have, a finished file of that name.
+func (d *diskCopy) finished(name string) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, f := range d.files {
+		if f.Stage != stagePart && f.Path == name {
+			return true
+		}
+	}
+	return false
+}
+
+// adopted reports whether any of the files was there before.
+func (d *diskCopy) adopted() bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, f := range d.files {
+		if f.Adopted {
+			return true
+		}
+	}
+	return false
 }
 
 // numbers are the copy's files, in order.
@@ -410,19 +437,27 @@ func (d *diskCopy) saveEdge(piece int, data []byte) error {
 	return os.Rename(name+".tmp", name)
 }
 
+// takenName is why a file can't have its name: something else does.
+type takenName struct {
+	name  string
+	other bool // another torrent's copy
+}
+
+func (t *takenName) Error() string { return t.name + " is there already" }
+
+func (t *takenName) problem() error { return problemf(t, "%s is already there", path.Base(t.name)) }
+
 // giveName gives a finished part its real name, unless there's a file there already.
 func giveName(root *os.Root, part, name string) error {
+	taken := &takenName{name: name}
 	part, name = local(part), local(name)
-	taken := func() error {
-		return problemf(nil, "%s is already there", filepath.Base(name))
-	}
 	// a link never replaces what's there, where a rename would
 	err := root.Link(part, name)
 	if err == nil {
 		return root.Remove(part)
 	}
 	if _, serr := root.Lstat(name); serr == nil {
-		return taken()
+		return taken.problem()
 	} else if !errors.Is(serr, fs.ErrNotExist) {
 		return serr
 	}
@@ -513,6 +548,9 @@ func (d *diskCopy) remove(which removal) error {
 
 func (d *diskCopy) removeFile(root *os.Root, i int, which removal) error {
 	f, _ := d.file(i)
+	if f.Adopted {
+		return nil
+	}
 	if f.Stage != stageDone {
 		if err := ignoreMissing(root.Remove(local(d.partPath(i, f.Path)))); err != nil {
 			return err

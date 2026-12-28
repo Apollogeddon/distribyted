@@ -22,10 +22,10 @@ func TestKeeper_GoesOnAfterAWriteFoundTheDiskFull(t *testing.T) {
 		k.fail(j, fmt.Errorf("writing piece 1: %w", full))
 		require.Equal(t, "The disk is full", j.kept().Problem)
 
-		k.afterRoom()
+		k.goOn()
 		require.Equal(t, KeepFailed, j.kept().State, "it isn't tried over and over")
 		j.roomFrom = time.Now().Add(-time.Second)
-		k.afterRoom()
+		k.goOn()
 		require.Equal(t, KeepSaving, j.kept().State)
 	}
 }

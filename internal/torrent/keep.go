@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -138,8 +139,9 @@ type keepJob struct {
 	mu       sync.Mutex
 	cur, old *diskCopy // old is the finished copy cur replaces
 	problem  string
-	noRoom   bool      // stopped for want of space, so it can go on once there is some
-	roomFrom time.Time // from when to look for it
+	noRoom   bool       // stopped for want of space, so it can go on once there is some
+	roomFrom time.Time  // from when to look for it
+	taken    *takenName // stopped as something has one of its names, so it can go on without it
 	finished time.Time
 	held     bool // being changed, so it mustn't start
 	// owners are the routes it's saved for, and keptByHand for SetLocation. It's nil for one saved
@@ -490,7 +492,7 @@ func (s *Service) Keeps() map[string]Kept {
 		v.Waiting = v.State == KeepSaving && !running[j]
 		v.Routes = slices.DeleteFunc(s.s.GetRoutesFromHash(j.hash), func(r string) bool { return !s.savedFor(r, j.hash) })
 		v.ByRoute = len(v.Routes) > 0
-		v.Shared = len(v.Routes) > 1 || j.byHand()
+		v.Shared = len(v.Routes) > 1 || j.byHand() || j.copy().adopted()
 		out[j.hash] = v
 	}
 	return out
@@ -529,7 +531,7 @@ func (j *keepJob) kept() Kept {
 func (j *keepJob) setProblem(p string) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.problem, j.noRoom = p, false
+	j.problem, j.noRoom, j.taken = p, false, nil
 }
 
 // hold stops a job, if it runs, and keeps it stopped until release. ops must be held.
@@ -713,11 +715,19 @@ func (k *keeper) discard(j *keepJob) {
 
 // drop forgets a job, leaving its files as they are.
 func (k *keeper) drop(j *keepJob) {
+	k.detach(j)
+	k.forget(j)
+}
+
+func (k *keeper) detach(j *keepJob) {
 	k.mu.Lock()
 	delete(k.jobs, j.hash)
 	k.order = slices.DeleteFunc(k.order, func(h string) bool { return h == j.hash })
 	k.mu.Unlock()
 	k.cache.dropKept(func(p keptPiece) bool { c, ok := p.(copyPiece); return ok && c.d.hash == j.hash })
+}
+
+func (k *keeper) forget(j *keepJob) {
 	if err := os.RemoveAll(filepath.Join(k.opts.Edges, j.hash)); err != nil {
 		k.s.log.Warn().Err(err).Str(dlog.KeyHash, j.hash).Msg("removing a copy's edge pieces")
 	}
@@ -786,7 +796,8 @@ func (k *keeper) removed(hash string, which removal) {
 	if j == nil {
 		return
 	}
-	k.drop(j)
+	k.detach(j)
+	defer k.forget(j) // after the files, or a crash in between would leave them nobody's
 	j.mu.Lock()
 	copies := []*diskCopy{j.cur, j.old}
 	j.mu.Unlock()
@@ -868,6 +879,8 @@ func (k *keeper) save(j *keepJob) {
 func (k *keeper) fail(j *keepJob, err error) {
 	j.mu.Lock()
 	j.problem, j.noRoom, j.roomFrom = shortProblem(err), errors.Is(err, errNoRoom), time.Time{}
+	j.taken = nil
+	_ = errors.As(err, &j.taken)
 	if isDiskFull(err) {
 		// the disk said so itself, for all that free may say, as with a quota: no use in asking at once
 		j.noRoom, j.roomFrom = true, time.Now().Add(keepFullWait)
@@ -877,9 +890,10 @@ func (k *keeper) fail(j *keepJob, err error) {
 		Msg("saving a torrent to disk stopped: " + shortProblem(err))
 }
 
-// afterRoom goes on with the first job that stopped for want of space and now has it, as a download
-// client has nobody to ask again. One at a time, so that each leaves its space to the next.
-func (k *keeper) afterRoom() {
+// goOn goes on with jobs that stopped for something that's no longer so, as a download client has
+// nobody to ask again: the first that wanted for space and now has it, one at a time, so that each
+// leaves its space to the next, and those whose names are free.
+func (k *keeper) goOn() {
 	k.mu.Lock()
 	jobs := make([]*keepJob, 0, len(k.order))
 	for _, h := range k.order {
@@ -890,9 +904,15 @@ func (k *keeper) afterRoom() {
 	k.mu.Unlock()
 	for _, j := range jobs {
 		j.mu.Lock()
-		stopped, d := j.noRoom && j.problem != "" && !j.held && time.Now().After(j.roomFrom), j.cur
+		stopped, d, taken := j.problem != "" && !j.held, j.cur, j.taken
+		noRoom := j.noRoom && time.Now().After(j.roomFrom)
 		j.mu.Unlock()
-		if !stopped {
+		if stopped && taken != nil && k.nameFree(d, taken) {
+			k.s.log.Info().Str(dlog.KeyHash, j.hash).Str("location", d.location).Msg("the name is free again; saving goes on")
+			j.setProblem("")
+			continue
+		}
+		if !stopped || !noRoom {
 			continue
 		}
 		if have, ok := k.free(d.location); !ok || have-k.spoken(j) < d.unwritten()+spareSpace {
@@ -902,6 +922,43 @@ func (k *keeper) afterRoom() {
 		j.setProblem("")
 		return
 	}
+}
+
+// nameFree reports whether what had a name of a copy no longer does, or if that was another copy,
+// whether it's still that one's.
+func (k *keeper) nameFree(d *diskCopy, taken *takenName) bool {
+	if taken.other && !k.others(d, taken.name) {
+		return true
+	}
+	root, err := d.open(d.location)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	_, err = root.Lstat(local(taken.name))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// others reports whether a file of d's folder is one that another torrent's copy has, or will.
+func (k *keeper) others(d *diskCopy, name string) bool {
+	k.mu.Lock()
+	jobs := slices.Collect(maps.Values(k.jobs))
+	k.mu.Unlock()
+	at := filepath.Join(d.location, local(name))
+	for _, j := range jobs {
+		j.mu.Lock()
+		copies := []*diskCopy{j.cur, j.old}
+		j.mu.Unlock()
+		for _, o := range copies {
+			if o == nil || o.hash == d.hash {
+				continue
+			}
+			if rel, in := beneath(o.location, at); in && o.finished(filepath.ToSlash(rel)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // next is the first job that can go on, after those that had their turn.
@@ -983,7 +1040,7 @@ func (k *keeper) work() {
 	var roomAt time.Time
 	for k.ctx.Err() == nil {
 		if time.Since(roomAt) > keepRoomEvery {
-			k.afterRoom()
+			k.goOn()
 			roomAt = time.Now()
 		}
 		var j *keepJob

@@ -215,3 +215,75 @@ func TestSaveShared_RecordsWithoutOwners(t *testing.T) {
 	_, err = os.Stat(filepath.Join(e.folder, "done", "Film"))
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
+
+// Two torrents can hold files of the same name. The second waits for the first's to go, as nobody
+// would try it again.
+func TestSaveShared_TheSameNameTwice(t *testing.T) {
+	e := newSharedEnv(t)
+	e.start()
+	a, first := e.film(saveRoute, "Film", 311, 1<<20)
+	e.waitIn(saveRoute, "pausedUP")
+	b, second := e.film(otherRoute, "Film", 312, 1<<20)
+	e.waitIn(otherRoute, "error")
+	require.Equal(t, "film.mkv is already there", e.app.Service.Keeps()[b].Problem)
+	e.requireFile("done/Film/film.mkv", first)
+
+	e.removeAs(saveRoute, a)
+	e.waitIn(otherRoute, "pausedUP")
+	e.requireFile("done/Film/film.mkv", second)
+	e.removeAs(otherRoute, b)
+	require.Empty(t, e.onDisk())
+}
+
+// Deleted without its files and added again, a torrent has them already, but they aren't distribyted's
+// to delete or have moved any longer.
+func TestSaveShared_FilesThatAreThereAlready(t *testing.T) {
+	e := newSharedEnv(t)
+	e.start()
+	pack, e01, e02, _ := keepPack()
+	hash := e.addTo(saveRoute, "Pack", pack)
+	e.waitIn(saveRoute, "pausedUP")
+	files := e.onDisk()
+	again := func() {
+		status, _ := e.post("delete", url.Values{"hashes": {hash}, "deleteFiles": {"false"}})
+		require.Equal(t, http.StatusOK, status)
+		require.Empty(t, e.app.Service.Keeps())
+		require.Equal(t, hash, e.addTo(saveRoute, "Pack", pack))
+	}
+	again()
+	require.InDelta(t, -2, e.waitIn(saveRoute, "pausedUP").RatioLimit, 0)
+	require.Equal(t, files, e.onDisk())
+	// it's read from there, also after a restart
+	e.stop()
+	e.start()
+	e.connect(hash)
+	e.waitIn(saveRoute, "pausedUP")
+	before := fetchedAll()
+	b := make([]byte, len(e01))
+	f, err := e.app.FS.Open("/" + saveRoute + "/Pack/E01.mkv")
+	require.NoError(t, err)
+	for off := 0; off < len(b); {
+		n, err := f.ReadAt(b[off:], int64(off))
+		require.True(t, n > 0, "%v", err)
+		off += n
+	}
+	require.NoError(t, f.Close())
+	require.Equal(t, e01, b)
+	require.Equal(t, before, fetchedAll())
+	e.removeAs(saveRoute, hash)
+	require.Equal(t, files, e.onDisk())
+
+	// one that differs by a byte is someone else's, and stays as it is
+	e02[len(e02)-1]++
+	changed := filepath.Join(e.folder, "done", "Pack", "E02.mkv")
+	require.NoError(t, os.WriteFile(changed, e02, 0o600))
+	e02[len(e02)-1]--
+	mine, err := os.ReadFile(changed)
+	require.NoError(t, err)
+	e.addTo(saveRoute, "Pack", pack)
+	e.waitIn(saveRoute, "error")
+	require.Contains(t, e.app.Service.Keeps()[hash].Problem, "is already there")
+	e.removeAs(saveRoute, hash)
+	require.Equal(t, files, e.onDisk())
+	e.requireFile("done/Pack/E02.mkv", mine)
+}

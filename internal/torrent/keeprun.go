@@ -1,6 +1,7 @@
 package torrent
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1" //nolint:gosec // what BitTorrent names its pieces by
 	"errors"
@@ -114,6 +115,9 @@ func (k *keeper) run(ctx context.Context, j *keepJob, t dfs.Torrent) error {
 		return err
 	}
 	for range keepChecks {
+		if err := r.adopt(ctx); err != nil {
+			return err
+		}
 		if err := r.openParts(); err != nil {
 			return err
 		}
@@ -191,6 +195,123 @@ func (r *copyRun) chooseFiles() error {
 	return nil
 }
 
+// adopt takes files that are there already for the torrent's, if they turn out to be, as when it was
+// saved before and deleted without them. All of each is read back, and nothing is written to it.
+func (r *copyRun) adopt(ctx context.Context) error {
+	there := map[int]*os.File{}
+	defer func() {
+		for _, f := range there {
+			_ = f.Close()
+		}
+	}()
+	was := map[int]os.FileInfo{}
+	for _, i := range r.d.numbers() {
+		f, _ := r.d.file(i)
+		if f.Stage == stageDone || r.parts[i] != nil {
+			continue
+		}
+		fi, err := r.root.Lstat(local(f.Path))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		taken := &takenName{name: f.Path, other: r.k.others(r.d, f.Path)}
+		if err != nil || taken.other || !fi.Mode().IsRegular() || fi.Size() != r.plan.files[i].length {
+			return taken.problem()
+		}
+		if there[i], err = r.root.Open(local(f.Path)); err != nil {
+			delete(there, i)
+			return taken.problem()
+		}
+		if was[i], err = there[i].Stat(); err != nil {
+			return err
+		}
+	}
+	if len(there) == 0 {
+		return nil
+	}
+	pieces := map[int]bool{}
+	for i := range there {
+		begin, end := r.plan.pieces(i)
+		for p := begin; p < end; p++ {
+			if pieces[p] {
+				continue
+			}
+			if err := r.yield(ctx); err != nil {
+				return err
+			}
+			if !r.matches(p, there) {
+				return (&takenName{name: r.plan.files[i].path}).problem()
+			}
+			pieces[p] = true
+		}
+	}
+	for i := range there {
+		f, _ := r.d.file(i)
+		now, err := r.root.Lstat(local(f.Path))
+		if err != nil || !os.SameFile(now, was[i]) || now.Size() != was[i].Size() || !now.ModTime().Equal(was[i].ModTime()) {
+			return (&takenName{name: f.Path}).problem() // changed as it was read
+		}
+		if err := ignoreMissing(r.root.Remove(local(r.d.partPath(i, f.Path)))); err != nil {
+			return err
+		}
+		r.d.setFile(i, copyFile{Path: f.Path, Stage: stageDone, Size: now.Size(), ModTime: now.ModTime().UnixNano(), Adopted: true})
+	}
+	for p := range pieces {
+		r.d.setHas(p, false) // what files still to be written share with these is written with them
+		segs := r.plan.segments(p)
+		if !r.d.whole(segs) || slices.ContainsFunc(segs, func(s segment) bool {
+			f, ok := r.d.file(s.file)
+			return ok && f.Stage != stageDone
+		}) {
+			continue
+		}
+		r.d.setHas(p, true)
+		r.k.cache.keepPiece(r.plan.hash(p), copyPiece{r.d, p})
+		if !r.pt.PieceState(p).Complete {
+			r.pt.Piece(p).UpdateCompletion()
+		}
+	}
+	r.k.s.log.Info().Str(dlog.KeyHash, r.j.hash).Int("files", len(there)).Str("location", r.d.location).Msg("files of the torrent were there already")
+	r.k.save(r.j)
+	return nil
+}
+
+// matches reports whether a piece is the torrent's as the files in there have it. What it shares with
+// other files has to be here already.
+func (r *copyRun) matches(piece int, there map[int]*os.File) bool {
+	b := r.buf[:r.plan.pieceSize(piece)]
+	hash := func() bool { return sha1.Sum(b) == r.plan.hashes[piece] } //nolint:gosec // as above
+	all := true
+	for _, s := range r.plan.segments(piece) {
+		part := b[s.at : s.at+s.n]
+		switch f := there[s.file]; {
+		case s.file < 0:
+			clear(part)
+		case f == nil:
+			all = false
+		default:
+			if _, err := f.ReadAt(part, s.off); err != nil {
+				return false
+			}
+		}
+	}
+	if all {
+		return hash()
+	}
+	if !(r.k.cache.readPiece(r.plan.hash(piece), b) && hash()) && !(r.d.readEdgeAt(piece, b, 0) == nil && hash()) {
+		return false
+	}
+	for _, s := range r.plan.segments(piece) {
+		if f := there[s.file]; f != nil {
+			got := make([]byte, s.n)
+			if _, err := f.ReadAt(got, s.off); err != nil || !bytes.Equal(got, b[s.at:s.at+s.n]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // openParts opens the files still to be finished, and works out what's missing from them.
 func (r *copyRun) openParts() error {
 	var closed []int
@@ -200,7 +321,7 @@ func (r *copyRun) openParts() error {
 			continue
 		}
 		if _, err := r.root.Lstat(local(f.Path)); err == nil {
-			return problemf(nil, "%s is already there", path.Base(f.Path))
+			return (&takenName{name: f.Path}).problem()
 		}
 		if _, err := r.root.Lstat(local(r.d.partPath(i, f.Path))); err != nil {
 			r.d.forgetPieces(i)
@@ -521,15 +642,8 @@ func (r *copyRun) check(ctx context.Context) (wrong int, err error) {
 		if !r.unfinished(i) {
 			continue
 		}
-		// the disk is theirs first, too
-		for hungry := true; hungry; {
-			if _, hungry = dfs.Playback(); hungry {
-				select {
-				case <-ctx.Done():
-					return 0, ctx.Err()
-				case <-time.After(keepTick):
-				}
-			}
+		if err := r.yield(ctx); err != nil {
+			return 0, err
 		}
 		if !r.d.good(i, r.buf) {
 			wrong++
@@ -538,6 +652,20 @@ func (r *copyRun) check(ctx context.Context) (wrong int, err error) {
 		}
 	}
 	return wrong, nil
+}
+
+// yield waits while someone playing is short of data: the disk is theirs first, too.
+func (r *copyRun) yield(ctx context.Context) error {
+	for {
+		if _, hungry := dfs.Playback(); !hungry {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(keepTick):
+		}
+	}
 }
 
 // finish gives every file its real name, then removes the copy this one replaces.
@@ -563,6 +691,9 @@ func (r *copyRun) finish() error {
 	for i := range r.parts {
 		f, _ := r.d.file(i)
 		if err := giveName(r.root, r.d.partPath(i, f.Path), f.Path); err != nil {
+			if taken := (*takenName)(nil); errors.As(err, &taken) {
+				taken.other = r.k.others(r.d, f.Path)
+			}
 			return err
 		}
 		f.Stage = stageDone
