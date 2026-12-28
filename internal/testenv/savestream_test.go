@@ -344,3 +344,34 @@ func TestSaveStream_FindsItsSeedersAgain(t *testing.T) {
 	e.toMount(mi.HashInfoBytes().HexString(), "/fuse/"+saveRoute)
 	e.requireStreamed(saveRoute, "Film", film)
 }
+
+// With one route for both, a stream still goes with its last link, and so does the copy someone kept
+// that a library has too: left there, deleting the library's wouldn't free any space.
+func TestSaveStream_GoesWithItsLastLink(t *testing.T) {
+	for name, kept := range map[string]bool{"a stream": false, "a stream that was kept": true} {
+		t.Run(name, func(t *testing.T) {
+			e := newSaveEnv(t)
+			e.speed = 4 << 20
+			e.start()
+			hash, film := e.film(saveRoute, "Film", 407, 4<<20)
+			e.toMount(hash, "/fuse/"+saveRoute)
+			require.NoError(t, e.app.FS.Mkdir("/movies"))
+			link, library := "/movies/film.mkv", filepath.Join(e.folder, "library.mkv")
+			require.NoError(t, e.app.FS.Link("/"+saveRoute+"/Film/film.mkv", link))
+			if kept {
+				saved := filepath.Join(e.folder, "done")
+				e.setLocation(hash, saved)
+				require.Eventually(t, func() bool { return e.app.Service.Keeps()[hash].State == dtorrent.KeepDone }, 30*time.Second, 10*time.Millisecond)
+				require.NoError(t, os.Link(filepath.Join(saved, "Film/film.mkv"), library))
+			}
+			require.NoError(t, e.app.FS.Remove(link))
+			require.Eventually(t, func() bool { return len(e.in(saveRoute)) == 0 }, 10*time.Second, 10*time.Millisecond)
+			if !kept {
+				require.Empty(t, e.onDisk())
+				return
+			}
+			require.Equal(t, []string{"library.mkv"}, e.onDisk())
+			e.requireFile("library.mkv", film)
+		})
+	}
+}
