@@ -127,6 +127,7 @@ type keepJob struct {
 	mu       sync.Mutex
 	cur, old *diskCopy // old is the finished copy cur replaces
 	problem  string
+	noRoom   bool // stopped for want of space, so it can go on once there is some
 	finished time.Time
 	held     bool // being changed, so it mustn't start
 }
@@ -484,7 +485,7 @@ func (j *keepJob) kept() Kept {
 func (j *keepJob) setProblem(p string) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.problem = p
+	j.problem, j.noRoom = p, false
 }
 
 // hold stops a job, if it runs, and keeps it stopped until release. ops must be held.
@@ -741,9 +742,38 @@ func (k *keeper) save(j *keepJob) {
 }
 
 func (k *keeper) fail(j *keepJob, err error) {
-	j.setProblem(shortProblem(err))
+	j.mu.Lock()
+	j.problem, j.noRoom = shortProblem(err), errors.Is(err, errNoRoom)
+	j.mu.Unlock()
 	k.s.log.Error().Err(err).Str(dlog.KeyHash, j.hash).Str("location", j.copy().location).
 		Msg("saving a torrent to disk stopped: " + shortProblem(err))
+}
+
+// afterRoom goes on with the first job that stopped for want of space and now has it, as a download
+// client has nobody to ask again. One at a time, so that each leaves its space to the next.
+func (k *keeper) afterRoom() {
+	k.mu.Lock()
+	jobs := make([]*keepJob, 0, len(k.order))
+	for _, h := range k.order {
+		if j := k.jobs[h]; k.running[j] == nil {
+			jobs = append(jobs, j)
+		}
+	}
+	k.mu.Unlock()
+	for _, j := range jobs {
+		j.mu.Lock()
+		stopped, d := j.noRoom && j.problem != "" && !j.held, j.cur
+		j.mu.Unlock()
+		if !stopped {
+			continue
+		}
+		if have, ok := k.free(d.location); !ok || have-k.spoken(j) < d.unwritten()+spareSpace {
+			continue
+		}
+		k.s.log.Info().Str(dlog.KeyHash, j.hash).Str("location", d.location).Msg("there's space again; saving goes on")
+		j.setProblem("")
+		return
+	}
 }
 
 // next is the first job that can go on, after those that had their turn.
@@ -822,7 +852,12 @@ func (k *keeper) work() {
 	k.checkFinished()
 	var runs sync.WaitGroup
 	defer runs.Wait()
+	var roomAt time.Time
 	for k.ctx.Err() == nil {
+		if time.Since(roomAt) > keepRoomEvery {
+			k.afterRoom()
+			roomAt = time.Now()
+		}
 		var j *keepJob
 		var t dfs.Torrent
 		k.mu.Lock()

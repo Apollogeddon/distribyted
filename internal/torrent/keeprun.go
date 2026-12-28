@@ -36,6 +36,8 @@ const (
 	keepSweepEvery = 500 * time.Millisecond
 	// keepStall is how long one that gets nothing goes before another has its turn.
 	keepStall = 5 * time.Minute
+	// keepRoomEvery is how often to look whether there's space again for those that ran out.
+	keepRoomEvery = 10 * time.Second
 	// keepChecks is how often a piece can read back wrong before the disk is given up on.
 	keepChecks = 3
 )
@@ -60,6 +62,9 @@ type askedPiece struct {
 
 // errKeepTurn ends a run that gets nothing, for another to have its turn.
 var errKeepTurn = errors.New("getting nothing")
+
+// errNoRoom is one that stopped for want of space.
+var errNoRoom = errors.New("no room on the disk")
 
 type copyRun struct {
 	k    *keeper
@@ -238,7 +243,7 @@ func (r *copyRun) checkSpace() error {
 	if have, ok := r.k.free(r.d.location); ok {
 		have = max(have-r.k.spoken(r.j), 0)
 		if have < need {
-			return problemf(nil, "Not enough space: %s free, needs %s", humanize.IBytes(uint64(have)), humanize.IBytes(uint64(need)))
+			return problemf(errNoRoom, "Not enough space: %s free, needs %s", humanize.IBytes(uint64(have)), humanize.IBytes(uint64(need)))
 		}
 	}
 	r.k.setSpaced(r.j)
@@ -461,7 +466,7 @@ func (r *copyRun) write(i int) (bool, error) {
 		return false, nil
 	}
 	if have, ok := r.k.free(r.d.location); ok && have < int64(len(b))+spareSpace/2 {
-		return false, problemf(nil, "The disk is full")
+		return false, problemf(errNoRoom, "The disk is full")
 	}
 	segs := r.plan.segments(i)
 	for _, s := range segs {

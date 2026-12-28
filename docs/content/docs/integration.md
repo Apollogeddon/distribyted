@@ -114,7 +114,7 @@ It answers at once and the files follow in the background, three torrents at a t
 - **Streaming comes first.** Nothing is downloaded for it while someone playing is short of data, and one piece at a time while they aren't. It uses none of the cache, and the mount reads what's written from there.
 - **Files left out** with `torrents/filePrio` aren't written. One chosen later is added.
 - **A file gets its name** once it's complete and has been read back against the torrent's hashes. Until then it's a hidden `.part` file beside it. A file that's there already is never replaced: the torrent stops with an error.
-- **Free space is checked first.** Without room for the torrent, those being saved beside it and 1 GiB to spare, nothing is written. If something else fills the disk meanwhile, it stops with 512 MiB left, and keeps what's written for when it's asked again.
+- **Free space is checked first.** Without room for the torrent, those being saved beside it and 1 GiB to spare, nothing is written. If something else fills the disk meanwhile, it stops with 512 MiB left, keeps what's written, and goes on by itself once there's room.
 - **To stop,** set the location back to the torrent's `save_path` in the mount. What was written is removed and the torrent goes on streaming. One that's finished stays where it is, and this answers `409`.
 - **Deleting the torrent** leaves the files, unless `deleteFiles=true`. That removes only the files distribyted wrote and nobody has changed since. When the last link to the torrent in the mount is deleted, a saved file goes too if it has a hard link elsewhere, such as the one Radarr or Sonarr makes when it imports: your library keeps the file, and deleting it there frees the space.
 
