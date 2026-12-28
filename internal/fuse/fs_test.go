@@ -150,10 +150,38 @@ func TestFS_Unit(t *testing.T) {
 		f.Release("/newfile", fh)
 	})
 
+	t.Run("A video can't be copied here", func(t *testing.T) {
+		require.Equal(4, f.Write("/test.txt", []byte("test"), 0, fhNone))
+		require.Equal(-fuse.EFBIG, f.Write("/test.txt", []byte("data"), maxDropped-1, fhNone))
+		require.Equal(-fuse.EFBIG, f.Truncate("/film.mkv", maxDropped+1, fhNone))
+	})
+
 	t.Run("Non-existent file", func(t *testing.T) {
 		errc, _ := f.Open("/notexists", 0)
 		require.Equal(-fuse.ENOENT, errc)
 	})
+}
+
+// What a refused copy had made goes, and nothing else does.
+func TestFS_RefusedCopyLeavesNothing(t *testing.T) {
+	for name, copyTo := range map[string]func(f *FS, path string, fh uint64) int{
+		"written":  func(f *FS, path string, fh uint64) int { return f.Write(path, make([]byte, 8), maxDropped, fh) },
+		"made big": func(f *FS, path string, fh uint64) int { return f.Truncate(path, 1<<30, fh) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			mem := fs.NewMemory()
+			require.NoError(t, mem.Storage.Add(fs.NewMemoryFile([]byte("a stream")), "/stream.mkv"))
+			f := NewFS(mem).(*FS)
+			errc, fh := f.Create("/film.mkv", 0, 0o644)
+			require.Zero(t, errc)
+			require.Equal(t, -fuse.EFBIG, copyTo(f, "/film.mkv", fh))
+			require.Zero(t, f.Release("/film.mkv", fh))
+			require.Equal(t, -fuse.ENOENT, f.Getattr("/film.mkv", &fuse.Stat_t{}, fhNone))
+
+			require.Equal(t, -fuse.EFBIG, copyTo(f, "/stream.mkv", fhNone))
+			require.Zero(t, f.Getattr("/stream.mkv", &fuse.Stat_t{}, fhNone))
+		})
+	}
 }
 
 func TestErrno(t *testing.T) {
