@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
@@ -175,7 +176,7 @@ func TestSaveShared_SavedElsewhere(t *testing.T) {
 	require.Equal(t, library, e.waitState(hash, "uploading").SavePath)
 }
 
-// A record from before owners were kept goes by its folder, as it did then.
+// A record from 1.9.0, before owners were kept, goes by its folder, as it did then.
 func TestSaveShared_RecordsWithoutOwners(t *testing.T) {
 	e := newSaveEnv(t)
 	e.start()
@@ -198,6 +199,7 @@ func TestSaveShared_RecordsWithoutOwners(t *testing.T) {
 		delete(r, "owners")
 		b, err = json.Marshal(r)
 		require.NoError(t, err)
+		b = regexp.MustCompile(`,"inode":\d+`).ReplaceAll(b, nil) // nor were these
 		require.NoError(t, db.SaveKeep(h, b))
 	}
 	require.NoError(t, db.Close())

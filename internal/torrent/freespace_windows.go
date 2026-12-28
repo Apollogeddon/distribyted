@@ -25,5 +25,8 @@ func isDiskFull(err error) bool {
 	return errors.Is(err, errorHandleDiskFull) || errors.Is(err, errorDiskFull)
 }
 
+// inode can't be told here, so a file with another date is taken for another file.
+func inode(os.FileInfo) uint64 { return 0 }
+
 // linkedElsewhere can't tell here, so a saved file stays.
 func linkedElsewhere(os.FileInfo) bool { return false }

@@ -254,7 +254,7 @@ func (r *copyRun) adopt(ctx context.Context) error {
 		if err := ignoreMissing(r.root.Remove(local(r.d.partPath(i, f.Path)))); err != nil {
 			return err
 		}
-		r.d.setFile(i, copyFile{Path: f.Path, Stage: stageDone, Size: now.Size(), ModTime: now.ModTime().UnixNano(), Adopted: true})
+		r.d.setFile(i, copyFile{Path: f.Path, Stage: stageDone, Size: now.Size(), ModTime: now.ModTime().UnixNano(), Inode: inode(now), Adopted: true})
 	}
 	for p := range pieces {
 		r.d.setHas(p, false) // what files still to be written share with these is written with them
@@ -683,7 +683,7 @@ func (r *copyRun) finish() error {
 			return err
 		}
 		f, _ := r.d.file(i)
-		f.Stage, f.Size, f.ModTime = stageNaming, fi.Size(), fi.ModTime().UnixNano()
+		f.Stage, f.Size, f.ModTime, f.Inode = stageNaming, fi.Size(), fi.ModTime().UnixNano(), inode(fi)
 		r.d.setFile(i, f)
 	}
 	// so that a crash from here on leaves it known which files are this copy's

@@ -1148,7 +1148,11 @@ func (k *keeper) checkFinished() {
 	k.mu.Lock()
 	jobs := slices.Collect(maps.Values(k.jobs))
 	k.mu.Unlock()
-	copies := map[string][]*diskCopy{}
+	type jobCopy struct {
+		j *keepJob
+		d *diskCopy
+	}
+	copies := map[string][]jobCopy{}
 	for _, j := range jobs {
 		j.mu.Lock()
 		for _, d := range []*diskCopy{j.cur, j.old} {
@@ -1156,23 +1160,41 @@ func (k *keeper) checkFinished() {
 				continue
 			}
 			folder, _, _ := k.allowed(d.location)
-			copies[folder] = append(copies[folder], d)
+			copies[folder] = append(copies[folder], jobCopy{j, d})
 		}
 		j.mu.Unlock()
 	}
-	for _, ds := range copies {
+	for _, cs := range copies {
 		go func() {
-			for _, d := range ds {
+			for _, c := range cs {
 				if k.ctx.Err() != nil {
 					return
 				}
-				d.checkFinished()
+				if c.d.checkFinished() {
+					k.save(c.j)
+				}
 			}
 		}()
 	}
 }
 
-func (d *diskCopy) checkFinished() {
+// noteInode notes the inode of a file from before they were kept, while it's sure to be that file.
+func (d *diskCopy) noteInode(i int, file *os.File) (noted bool) {
+	fi, err := file.Stat()
+	if err != nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if f := d.files[i]; f != nil && f.Stage == stageDone && f.Inode == 0 && f.is(fi) {
+		f.Inode = inode(fi)
+		return f.Inode != 0
+	}
+	return false
+}
+
+// checkFinished reports whether it learned something of them to save.
+func (d *diskCopy) checkFinished() (learned bool) {
 	root, err := d.open(d.location)
 	if err == nil {
 		defer root.Close()
@@ -1182,7 +1204,8 @@ func (d *diskCopy) checkFinished() {
 			continue
 		}
 		if err == nil {
-			if f, ferr := d.openFile(root, i); ferr == nil {
+			if f, _, ferr := d.openFile(root, i); ferr == nil {
+				learned = d.noteInode(i, f) || learned
 				_ = f.Close()
 				continue
 			}
@@ -1192,6 +1215,7 @@ func (d *diskCopy) checkFinished() {
 			copyPiece{d, p}.Distrust()
 		}
 	}
+	return learned
 }
 
 // StopKeeping stops saving torrents, to go on at the next start. It must come before the
