@@ -152,9 +152,34 @@ func (fs *FS) Create(path string, flags int, mode uint32) (errc int, fh uint64) 
 	return fs.Open(path, flags)
 }
 
+// maxDropped is how much of a file can be written to the mount, which doesn't keep it. Sonarr and Radarr
+// write a few bytes to see that they can. A whole video has to fail, or whoever moves one here would
+// delete the original after it.
+const maxDropped = 1 << 20
+
 func (fs *FS) Write(path string, buf []byte, off int64, fh uint64) int {
-	// We don't really support writing data, but we return success to satisfy Sonarr/Radarr
+	if off+int64(len(buf)) > maxDropped {
+		return fs.refuse(path)
+	}
 	return len(buf)
+}
+
+// refuse fails the copy of a file into the mount, and removes the empty one it had made: left there, it
+// passes for the video, and a link that would be the video can't take its name.
+func (fs *FS) refuse(path string) int {
+	fs.log.Warn().Str(dlog.KeyPath, path).Msg("a file can't be copied or moved into the mount, only linked from within it")
+	if f, err := fs.fh.lookupFile(path); err == nil && isMade(f) {
+		if err := fs.fh.fs.Remove(path); err != nil {
+			fs.log.Warn().Err(err).Str(dlog.KeyPath, path).Msg("removing a refused file")
+		}
+	}
+	return -fuse.EFBIG
+}
+
+// isMade reports whether f was made in the mount, and so holds nothing, rather than being a torrent's.
+func isMade(f fs.File) bool {
+	m, ok := f.(*fs.MemoryFile)
+	return ok && m.Size() == 0
 }
 
 // Truncate, Mknod's mode/dev, Chmod, Chown, Utimens, and Access below are all
@@ -162,6 +187,9 @@ func (fs *FS) Write(path string, buf []byte, off int64, fh uint64) int {
 // aren't supported, but returning success (rather than an error) is needed
 // for tools like Sonarr/Radarr that expect a writable filesystem.
 func (fs *FS) Truncate(path string, size int64, fh uint64) int {
+	if size > maxDropped {
+		return fs.refuse(path)
+	}
 	return 0
 }
 

@@ -21,6 +21,14 @@ func isDiskFull(err error) bool {
 	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
 }
 
+// inode is what tells a file from others on its disk, whatever its names, or 0 if that can't be told.
+func inode(fi os.FileInfo) uint64 {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		return st.Ino
+	}
+	return 0
+}
+
 // linkedElsewhere reports whether a file has another name on the disk, if that can be told.
 func linkedElsewhere(fi os.FileInfo) bool {
 	st, ok := fi.Sys().(*syscall.Stat_t)

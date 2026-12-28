@@ -8,6 +8,7 @@ import (
 
 	"github.com/Apollogeddon/distribyted/internal/config"
 	"github.com/Apollogeddon/distribyted/internal/fs"
+	"github.com/Apollogeddon/distribyted/internal/testport"
 	dtorrent "github.com/Apollogeddon/distribyted/internal/torrent"
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/bencode"
@@ -58,12 +59,13 @@ func newFlakyTorrent(t *testing.T, readTimeoutSeconds int, giveUpAfter time.Dura
 	require.NoError(t, err)
 
 	// guarded as cmd/distribyted guards its storage
-	c, err := dtorrent.NewClient(dtorrent.GuardReads(flaky, giveUpAfter), noopBEP44Store{}, &config.TorrentGlobal{
-		DisableDHT:  true,
-		DisableUPnP: true,
-		DisableIPv6: true,
-		ListenPort:  -1,
-	}, id)
+	c, err := testport.Listen(func(port int) (*torrent.Client, error) {
+		return dtorrent.NewClient(dtorrent.GuardReads(flaky, giveUpAfter), noopBEP44Store{}, &config.TorrentGlobal{
+			DisableDHT:  true,
+			DisableUPnP: true,
+			DisableIPv6: true,
+		}, id, listenOn(port))
+	})
 	require.NoError(t, err)
 	if closeClient {
 		t.Cleanup(func() { c.Close() })

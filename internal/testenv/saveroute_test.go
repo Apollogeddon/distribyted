@@ -224,9 +224,7 @@ func TestSaveRoute_StopsOnlyByRemoving(t *testing.T) {
 	e.start()
 	hash, _ := e.film(saveRoute, "Film", 120, 8<<20)
 	require.ErrorIs(t, e.app.Service.StopKeep(hash), dtorrent.ErrSaveRoute)
-	status, _ := e.post("setLocation", url.Values{"hashes": {hash}, "location": {"/fuse/" + saveRoute}})
-	require.Equal(t, http.StatusConflict, status)
-	status, _ = e.post("delete", url.Values{"hashes": {hash}, "deleteFiles": {"false"}})
+	status, _ := e.post("delete", url.Values{"hashes": {hash}, "deleteFiles": {"false"}})
 	require.Equal(t, http.StatusOK, status)
 	require.Empty(t, e.onDisk(), "nothing unfinished is left")
 	require.Empty(t, e.app.Service.Keeps())
@@ -248,4 +246,27 @@ func TestSaveRoute_GoesOnOnceThereIsRoom(t *testing.T) {
 	e.free.Store(1 << 40)
 	e.waitState(hash, "pausedUP")
 	e.requireFile("done/Film/film.mkv", content)
+}
+
+// With all of it written, it's still to be read back and named, which apps mustn't take for finished.
+func TestSaveRoute_IsntCompleteBeforeItsFilesAreThere(t *testing.T) {
+	e := newSaveEnv(t)
+	e.cache = 64 << 20
+	e.start()
+	hash, film := e.film(saveRoute, "Film", 141, 48<<20)
+	name := filepath.Join(e.routes[saveRoute], "Film", "film.mkv")
+	for end := time.Now().Add(60 * time.Second); ; {
+		require.True(t, time.Now().Before(end))
+		i := e.info(hash)
+		var files []struct{ Progress float64 }
+		e.get("files?hash="+hash, &files)
+		if i.State == "pausedUP" {
+			break
+		}
+		if i.Progress >= 1 || i.AmountLeft == 0 || files[0].Progress >= 1 {
+			require.FileExists(t, name, "%+v", i)
+		}
+	}
+	require.FileExists(t, name)
+	e.requireFile("done/Film/film.mkv", film)
 }

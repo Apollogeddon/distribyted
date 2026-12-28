@@ -1,6 +1,7 @@
 package torrent
 
 import (
+	"bytes"
 	"crypto/sha1" //nolint:gosec // what BitTorrent names its pieces by
 	"errors"
 	"fmt"
@@ -12,6 +13,9 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
+
+	"github.com/anacrolix/torrent/metainfo"
 )
 
 // diskCopy is a torrent's files in a folder outside the mount, or on their way there. A file is
@@ -30,7 +34,18 @@ type diskCopy struct {
 	have  []byte   // a bit for each piece written
 	bytes map[int]int64
 	bad   []atomic.Bool // pieces found not to be there after all
+
+	// sure are the pieces checked since their file's date changed, with the date it had then
+	sure map[filePiece]int64
+
+	stuck atomic.Int32 // reads the disk hasn't answered in time
 }
+
+type filePiece struct{ file, piece int }
+
+// diskWait is how long the disk has to answer a read before it's taken for gone: more than one takes
+// to spin up, and less than a read of the mount has, so that can still get the data from peers.
+const diskWait = 15 * time.Second
 
 type fileStage int
 
@@ -47,13 +62,24 @@ type copyFile struct {
 	Stage   fileStage `json:"stage,omitempty"`
 	Size    int64     `json:"size,omitempty"`
 	ModTime int64     `json:"mtime,omitempty"`
+	Inode   uint64    `json:"inode,omitempty"`
 	// Kept is whether the copy was finished with it, so that giving up on adding to that copy
 	// leaves it.
 	Kept bool `json:"kept,omitempty"`
+	// Adopted is a file that was there before, and turned out to be the torrent's. It's someone
+	// else's, so it's never removed.
+	Adopted bool `json:"adopted,omitempty"`
 }
 
 func (f *copyFile) is(fi os.FileInfo) bool {
 	return fi.Mode().IsRegular() && fi.Size() == f.Size && fi.ModTime().UnixNano() == f.ModTime
+}
+
+// redated reports whether a file is the one written here but for its date, which Radarr and Sonarr
+// can change on theirs, a hard link to the same. What it holds may have changed with that, so it's
+// only relied on once it's checked against the torrent's hashes.
+func (f *copyFile) redated(fi os.FileInfo) bool {
+	return f.Inode != 0 && fi.Mode().IsRegular() && fi.Size() == f.Size && inode(fi) == f.Inode && !f.is(fi)
 }
 
 // diskCopyRecord is a diskCopy as it's saved.
@@ -158,6 +184,30 @@ func (d *diskCopy) setFile(i int, f copyFile) {
 	d.files[i] = &f
 }
 
+// finished reports whether the copy has, or is about to have, a finished file of that name.
+func (d *diskCopy) finished(name string) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, f := range d.files {
+		if f.Stage != stagePart && f.Path == name {
+			return true
+		}
+	}
+	return false
+}
+
+// adopted reports whether any of the files was there before.
+func (d *diskCopy) adopted() bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, f := range d.files {
+		if f.Adopted {
+			return true
+		}
+	}
+	return false
+}
+
 // numbers are the copy's files, in order.
 func (d *diskCopy) numbers() []int {
 	d.mu.RLock()
@@ -205,31 +255,35 @@ func (d *diskCopy) partPath(i int, name string) string {
 
 func local(p string) string { return filepath.FromSlash(p) }
 
-// openFile opens a file of the copy for reading, wherever it is on the way to its real name.
-func (d *diskCopy) openFile(root *os.Root, i int) (*os.File, error) {
+// openFile opens a file of the copy for reading, wherever it is on the way to its real name. date is
+// the one it has, if that's another than it was finished with (redated).
+func (d *diskCopy) openFile(root *os.Root, i int) (file *os.File, date int64, err error) {
 	f, ok := d.file(i)
 	if !ok {
-		return nil, fs.ErrNotExist
+		return nil, 0, fs.ErrNotExist
 	}
 	if f.Stage != stageDone {
 		part, err := root.Open(local(d.partPath(i, f.Path)))
 		if !errors.Is(err, fs.ErrNotExist) {
-			return part, err
+			return part, 0, err
 		}
 		// finished between asking and opening
 		if f, ok = d.file(i); !ok || f.Stage == stagePart {
-			return nil, err
+			return nil, 0, err
 		}
 	}
-	file, err := root.Open(local(f.Path))
-	if err != nil {
-		return nil, err
+	if file, err = root.Open(local(f.Path)); err != nil {
+		return nil, 0, err
 	}
-	if fi, err := file.Stat(); err != nil || !f.is(fi) {
-		_ = file.Close()
-		return nil, fmt.Errorf("%s was changed since it was written: %w", f.Path, fs.ErrNotExist)
+	fi, err := file.Stat()
+	switch {
+	case err == nil && f.is(fi):
+		return file, 0, nil
+	case err == nil && f.redated(fi):
+		return file, fi.ModTime().UnixNano(), nil
 	}
-	return file, nil
+	_ = file.Close()
+	return nil, 0, fmt.Errorf("%s was changed since it was written: %w", f.Path, fs.ErrNotExist)
 }
 
 // whole reports whether every byte of the piece is in the copy's files, so that it needs no edge
@@ -263,8 +317,14 @@ func (d *diskCopy) readAt(piece int, b []byte, off int64) (int, error) {
 		b = b[:p.pieceSize(piece)-off]
 	}
 	segs := p.segments(piece)
-	if err := d.readSegments(piece, segs, b, off); err != nil {
+	unsure, err := d.readSegments(piece, segs, b, off)
+	if err != nil {
 		return 0, err
+	}
+	if len(unsure) > 0 {
+		if err := d.readSure(piece, segs, b, off); err != nil {
+			return 0, err
+		}
 	}
 	if short {
 		return len(b), io.EOF
@@ -272,13 +332,45 @@ func (d *diskCopy) readAt(piece int, b []byte, off int64) (int, error) {
 	return len(b), nil
 }
 
-func (d *diskCopy) readSegments(piece int, segs []segment, b []byte, off int64) error {
+// readSure is readSegments for a piece of a file whose date changed: it reads all of the piece, and
+// only gives what matches its hash.
+func (d *diskCopy) readSure(piece int, segs []segment, b []byte, off int64) error {
+	p := d.planned()
+	all := make([]byte, p.pieceSize(piece))
+	dates, err := d.readSegments(piece, segs, all, 0)
+	if err != nil {
+		return err
+	}
+	if sha1.Sum(all) != p.hashes[piece] { //nolint:gosec // as above
+		return fmt.Errorf("piece %d was changed since it was written: %w", piece, fs.ErrNotExist)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.sure == nil {
+		d.sure = map[filePiece]int64{}
+	}
+	for file, date := range dates {
+		d.sure[filePiece{file, piece}] = date
+	}
+	copy(b, all[off:])
+	return nil
+}
+
+func (d *diskCopy) isSure(file, piece int, date int64) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.sure[filePiece{file, piece}] == date
+}
+
+// readSegments reads part of a piece from its files. unsure are those whose date changed since the
+// piece was last checked, by that date.
+func (d *diskCopy) readSegments(piece int, segs []segment, b []byte, off int64) (unsure map[int]int64, err error) {
 	if !d.whole(segs) {
-		return d.readEdgeAt(piece, b, off)
+		return nil, d.readEdgeAt(piece, b, off)
 	}
 	root, err := d.open(d.location)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer root.Close()
 	for _, s := range segs {
@@ -291,17 +383,53 @@ func (d *diskCopy) readSegments(piece int, segs []segment, b []byte, off int64) 
 			clear(part)
 			continue
 		}
-		f, err := d.openFile(root, s.file)
+		f, date, err := d.openFile(root, s.file)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		_, err = f.ReadAt(part, s.off+from-s.at)
 		_ = f.Close()
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if date != 0 && !d.isSure(s.file, piece, date) {
+			if unsure == nil {
+				unsure = map[int]int64{}
+			}
+			unsure[s.file] = date
 		}
 	}
-	return nil
+	return unsure, nil
+}
+
+// unchanged reports whether a file whose date changed still holds what was written to it, all of it.
+func (d *diskCopy) unchanged(root *os.Root, i int) bool {
+	p := d.planned()
+	if p == nil {
+		return false
+	}
+	f, _, err := d.openFile(root, i)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b, got := make([]byte, p.pieceLen), make([]byte, p.pieceLen)
+	begin, end := p.pieces(i)
+	for piece := begin; piece < end; piece++ {
+		if !d.good(piece, b) {
+			return false
+		}
+		// a piece shared with files left out was read from where it's kept whole, not from here
+		for _, s := range p.segments(piece) {
+			if s.file != i {
+				continue
+			}
+			if _, err := f.ReadAt(got[:s.n], s.off); err != nil || !bytes.Equal(got[:s.n], b[s.at:s.at+s.n]) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // readEdgeAt reads a piece from those kept whole, which may be there from when other files were
@@ -324,29 +452,60 @@ func (d *diskCopy) good(piece int, buf []byte) bool {
 	return err == nil && n == len(b) && sha1.Sum(b) == p.hashes[piece] //nolint:gosec // as above
 }
 
-// copyPiece is a piece of a copy as the piece cache reads it.
+// copyPiece is a piece of a copy as the piece cache reads it. Everything but ReadAt must return at once,
+// as the client asks with its lock held.
 type copyPiece struct {
 	d *diskCopy
 	i int
 }
 
-var _ keptPiece = copyPiece{}
+func (c copyPiece) hash() metainfo.Hash { return c.d.planned().hashes[c.i] }
 
 func (c copyPiece) Size() int64 { return c.d.planned().pieceSize(c.i) }
 func (c copyPiece) Intact() bool {
-	return c.d.has(c.i) && !c.d.bad[c.i].Load()
+	return c.d.has(c.i) && !c.d.bad[c.i].Load() && c.d.stuck.Load() == 0
 }
 func (c copyPiece) Distrust() { c.d.bad[c.i].Store(true) }
 
 // ReadAt distrusts a piece that can't be read, so that the client finds it gone, as if it had been
-// evicted, and downloads it again.
+// evicted, and downloads it again. So it does with one that isn't answered in time, and until it is,
+// with every other: a disk can go away without its reads ever failing, as a network one does.
 func (c copyPiece) ReadAt(b []byte, off int64) (int, error) {
-	n, err := c.d.readAt(c.i, b, off)
-	if err != nil && !errors.Is(err, io.EOF) {
+	type result struct {
+		n   int
+		err error
+	}
+	buf := make([]byte, len(b)) // of its own, as a late read may still write to it
+	res := make(chan result, 1)
+	var late atomic.Int32
+	go func() {
+		n, err := c.d.readAt(c.i, buf, off)
+		res <- result{n, err}
+		if !late.CompareAndSwap(0, 1) {
+			c.d.stuck.Add(-1)
+		}
+	}()
+	timeout := time.NewTimer(diskWait)
+	defer timeout.Stop()
+	var r result
+	select {
+	case r = <-res:
+	case <-timeout.C:
+		c.d.stuck.Add(1)
+		if !late.CompareAndSwap(0, 1) { // it was just in time
+			c.d.stuck.Add(-1)
+			r = <-res
+			break
+		}
+		r.err = errDiskStuck
+	}
+	if r.err != nil && !errors.Is(r.err, io.EOF) {
 		c.Distrust()
 	}
-	return n, err
+	return copy(b, buf[:r.n]), r.err
 }
+
+var errDiskStuck = errors.New("the disk isn't answering")
 
 // makeDirs makes the folders a file goes in, noting those that weren't there.
 func (d *diskCopy) makeDirs(root *os.Root, name string) error {
@@ -410,19 +569,27 @@ func (d *diskCopy) saveEdge(piece int, data []byte) error {
 	return os.Rename(name+".tmp", name)
 }
 
+// takenName is why a file can't have its name: something else does.
+type takenName struct {
+	name  string
+	other bool // another torrent's copy
+}
+
+func (t *takenName) Error() string { return t.name + " is there already" }
+
+func (t *takenName) problem() error { return problemf(t, "%s is already there", path.Base(t.name)) }
+
 // giveName gives a finished part its real name, unless there's a file there already.
 func giveName(root *os.Root, part, name string) error {
+	taken := &takenName{name: name}
 	part, name = local(part), local(name)
-	taken := func() error {
-		return problemf(nil, "%s is already there", filepath.Base(name))
-	}
 	// a link never replaces what's there, where a rename would
 	err := root.Link(part, name)
 	if err == nil {
 		return root.Remove(part)
 	}
 	if _, serr := root.Lstat(name); serr == nil {
-		return taken()
+		return taken.problem()
 	} else if !errors.Is(serr, fs.ErrNotExist) {
 		return serr
 	}
@@ -447,11 +614,16 @@ func (d *diskCopy) settle(root *os.Root, i int) error {
 	return nil
 }
 
+// finished reports whether it's one of the files its copy was finished with.
+func (f copyFile) finished() bool { return f.Kept && f.Stage == stageDone }
+
+func (d *diskCopy) keptAny() bool {
+	return slices.ContainsFunc(d.numbers(), func(i int) bool { f, _ := d.file(i); return f.finished() })
+}
+
 // trim takes the copy back to the files it was finished with, and reports whether there are any.
 func (d *diskCopy) trim() (bool, error) {
-	kept := func(f copyFile) bool { return f.Kept && f.Stage == stageDone }
-	numbers := d.numbers()
-	if !slices.ContainsFunc(numbers, func(i int) bool { f, _ := d.file(i); return kept(f) }) {
+	if !d.keptAny() {
 		return false, nil
 	}
 	root, err := d.open(d.location)
@@ -460,9 +632,9 @@ func (d *diskCopy) trim() (bool, error) {
 	}
 	defer root.Close()
 	var errs []error
-	for _, i := range numbers {
+	for _, i := range d.numbers() {
 		f, _ := d.file(i)
-		if kept(f) {
+		if f.finished() {
 			continue
 		}
 		errs = append(errs, d.removeFile(root, i, removeAll))
@@ -494,6 +666,7 @@ func (d *diskCopy) remove(which removal) error {
 		return err
 	}
 	defer root.Close()
+	d.settleDates(root, which)
 	var errs []error
 	for _, i := range d.numbers() {
 		errs = append(errs, d.removeFile(root, i, which))
@@ -511,8 +684,32 @@ func (d *diskCopy) remove(which removal) error {
 	return errors.Join(errs...)
 }
 
+// settleDates has the files that only had their date changed be known by the new one, before any goes,
+// as they share pieces.
+func (d *diskCopy) settleDates(root *os.Root, which removal) {
+	if which == removeUnfinished {
+		return
+	}
+	for _, i := range d.numbers() {
+		f, _ := d.file(i)
+		if f.Stage != stageDone || f.Adopted {
+			continue
+		}
+		fi, err := root.Lstat(local(f.Path))
+		if err != nil || !f.redated(fi) || which == removeLinked && !linkedElsewhere(fi) || !d.unchanged(root, i) {
+			continue
+		}
+		// that it's still this one is checked again when it's removed
+		f.ModTime = fi.ModTime().UnixNano()
+		d.setFile(i, f)
+	}
+}
+
 func (d *diskCopy) removeFile(root *os.Root, i int, which removal) error {
 	f, _ := d.file(i)
+	if f.Adopted {
+		return nil
+	}
 	if f.Stage != stageDone {
 		if err := ignoreMissing(root.Remove(local(d.partPath(i, f.Path)))); err != nil {
 			return err

@@ -269,7 +269,12 @@ func (s *Stats) GetTorrentsInRoute(route string) map[string]fs.Torrent {
 	return out
 }
 
-func (s *Stats) Stats(hash string) (*TorrentStats, error) {
+func (s *Stats) Stats(hash string) (*TorrentStats, error) { return s.statsOf(hash, true) }
+
+// BriefOf is Stats without the piece map and count, for what apps poll every few seconds.
+func (s *Stats) BriefOf(hash string) (*TorrentStats, error) { return s.statsOf(hash, false) }
+
+func (s *Stats) statsOf(hash string, chunks bool) (*TorrentStats, error) {
 	s.mut.Lock()
 	defer s.mut.Unlock()
 
@@ -280,7 +285,7 @@ func (s *Stats) Stats(hash string) (*TorrentStats, error) {
 
 	now := time.Now()
 
-	return s.stats(now, t, true), nil
+	return s.stats(now, t, chunks), nil
 }
 
 // Brief is every torrent's figures, without the piece map RoutesStats reads: cheap enough to

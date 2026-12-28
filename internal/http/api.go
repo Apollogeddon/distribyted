@@ -20,14 +20,18 @@ type torrentService interface {
 	AddMagnet(r, m string) error
 	AddTorrentMetaInfo(r string, mi *metainfo.MetaInfo) error
 	RemoveFromHash(r, h string) error
-	RemoveFromHashOnly(h string) error
-	// RemoveWithFiles also removes the files saved to disk for it.
-	RemoveWithFiles(h string) error
+	// RemoveFor removes a torrent for a client that has its torrents in route, or "" if that isn't
+	// known, and with files, those saved to disk for it.
+	RemoveFor(route, h string, files bool) error
 	// SetLocation saves torrents' files to a folder for good.
 	SetLocation(hashes []string, location string) error
 	// RetryKeep goes on saving a torrent that stopped, and StopKeep gives up on one.
 	RetryKeep(h string) error
 	StopKeep(h string) error
+	// Stream has a torrent that route saves, or any with "", stream instead.
+	Stream(h, route string) error
+	// RoutesOf are the routes a torrent is in, or being added to.
+	RoutesOf(h string) []string
 	// FindPeers looks for a torrent's peers now.
 	FindPeers(h string) error
 	ListLinks() (map[string]string, error)

@@ -4,7 +4,10 @@ import (
 	"crypto/sha1"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/stretchr/testify/require"
@@ -206,4 +209,118 @@ func TestService_ForgetsTheCopiesOfTorrentsNoLongerLoaded(t *testing.T) {
 	s.keeper.torrentRemoved(hash, removeUnfinished)
 	require.Empty(t, s.Keeps())
 	require.NotContains(t, db.Kept, hash)
+}
+
+// Records of a version that didn't keep who a copy is for go by its folder, and those of a renamed
+// route by its new name.
+func TestService_KnowsWhoACopyIsFor(t *testing.T) {
+	hash := func(c string) string { return strings.Repeat(c, 40) }
+	folder := t.TempDir()
+	db := &MockLoaderAdder{Kept: map[string][]byte{
+		hash("a"): []byte(`{"copy":{"location":` + strconv.Quote(folder) + `},"finished":"2026-01-02T03:04:05Z"}`),
+		hash("b"): []byte(`{"copy":{"location":"/elsewhere"},"owners":["old"]}`),
+		hash("c"): []byte(`{"copy":{"location":` + strconv.Quote(folder) + `},"owners":[""]}`),
+	}}
+	s := NewService(nil, db, NewStats(), nil, 1, 1, false, false, NewTimings())
+	t.Cleanup(s.cancel)
+	require.NoError(t, s.KeepCopies(nil, KeepOptions{
+		Edges: t.TempDir(), Routes: map[string]string{"films": folder}, Renamed: map[string]string{"old": "films"},
+	}))
+	t.Cleanup(s.StopKeeping)
+	require.True(t, s.savedFor("films", hash("a")))
+	require.True(t, s.savedFor("films", hash("b")))
+	require.False(t, s.savedFor("films", hash("c")), "it's only in the same folder")
+	require.False(t, s.savedFor("streams", hash("a")))
+	require.Equal(t, KeepDone, s.Keeps()[hash("a")].State)
+}
+
+// Removing files from a disk that doesn't answer holds up nothing but adding that torrent again.
+func TestKeeper_ADiskThatHangsHoldsUpNobodyElse(t *testing.T) {
+	stuck, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	db := &MockLoaderAdder{Kept: map[string][]byte{stuck: []byte(`{"copy":{"location":"/x"},"owners":[""]}`)}}
+	s := NewService(nil, db, NewStats(), nil, 1, 1, false, false, NewTimings())
+	t.Cleanup(s.cancel)
+	require.NoError(t, s.KeepCopies(nil, KeepOptions{Edges: t.TempDir()}))
+	t.Cleanup(s.StopKeeping)
+	k := s.keeper
+	asked, answer := make(chan struct{}), make(chan struct{})
+	k.jobs[stuck].cur.open = func(string) (*os.Root, error) {
+		close(asked)
+		<-answer
+		return nil, os.ErrNotExist
+	}
+	removed := make(chan struct{})
+	go func() {
+		k.torrentRemoved(stuck, removeAll)
+		close(removed)
+	}()
+	<-asked
+	require.NoError(t, k.keep(other, keepFor{location: t.TempDir(), owner: keptByHand}))
+	require.Contains(t, s.Keeps(), other)
+	require.NotContains(t, s.Keeps(), stuck)
+
+	again := make(chan error, 1)
+	go func() { again <- k.keep(stuck, keepFor{location: t.TempDir(), owner: keptByHand}) }()
+	select {
+	case err := <-again:
+		require.Fail(t, "its files are still being removed", "%v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(answer)
+	<-removed
+	require.NoError(t, <-again)
+	require.Contains(t, s.Keeps(), stuck)
+}
+
+// Torrents that nobody has mustn't keep one that was just added waiting for each to have its turn.
+func TestKeeper_NewOnesGoBeforeThoseThatHadATurn(t *testing.T) {
+	stats := NewStats()
+	s := NewService(nil, &MockLoaderAdder{}, stats, nil, 1, 1, false, false, NewTimings())
+	t.Cleanup(s.cancel)
+	k := &keeper{s: s, jobs: map[string]*keepJob{}, running: map[*keepJob]*keepRunning{}}
+	stats.AddRoute("films")
+	add := func(n byte, tried bool) *keepJob {
+		tor := &mockTorrent{hash: metainfo.Hash{n}, info: keepInfo([]byte("film"), 10, metainfo.FileInfo{Path: []string{"a"}, Length: 4})}
+		stats.Add("films", tor)
+		hash := tor.hash.HexString()
+		j := &keepJob{hash: hash, cur: k.newCopy(hash, t.TempDir()), tried: tried}
+		k.jobs[hash], k.order = j, append(k.order, hash)
+		return j
+	}
+	first := add(1, true)
+	add(2, true)
+	added := add(3, false)
+	j, _ := k.next()
+	require.Same(t, added, j)
+	k.running[added] = &keepRunning{}
+	j, tor := k.next()
+	require.Same(t, first, j)
+	require.Equal(t, first.hash, tor.InfoHash().HexString())
+
+	require.Less(t, stallFor(0), stallFor(1))
+}
+
+func TestPieceCache_KnowsEachCopyOfAPiece(t *testing.T) {
+	c := NewPieceCache(nil)
+	content := []byte("0123456789" + "0123456789" + "else")
+	a, _ := newTestCopy(t, content)
+	b, _ := newTestCopy(t, content)
+	for _, d := range []*diskCopy{a, b, a} {
+		for i := range 3 {
+			c.keepPiece(copyPiece{d, i})
+		}
+	}
+	same, rest := a.planned().hash(0), a.planned().hash(2)
+	require.ElementsMatch(t, []copyPiece{{a, 0}, {a, 1}, {b, 0}, {b, 1}}, c.keptLocked(same))
+	require.ElementsMatch(t, []copyPiece{{a, 2}, {b, 2}}, c.keptLocked(rest))
+	// one that only begins the same is another
+	require.Empty(t, c.keptLocked(same[:39]+string("0123456789abcdef"[(same[39]+1)%16])))
+
+	c.dropKept(func(d *diskCopy) bool { return d == a })
+	require.ElementsMatch(t, []copyPiece{{b, 0}, {b, 1}}, c.keptLocked(same))
+	c.keepPiece(copyPiece{b, 1})
+	require.Len(t, c.keptLocked(same), 2)
+	c.dropKept(func(d *diskCopy) bool { return d == b })
+	require.Empty(t, c.keptLocked(same))
+	require.Empty(t, c.keptMore)
 }

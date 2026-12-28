@@ -54,6 +54,9 @@ func NewDB(path string) (*DB, error) {
 		WithSyncWrites(true).
 		WithBlockCacheSize(8 << 20).
 		WithNumMemtables(1).
+		// it only learns what of the value log can go as it compacts, which records written over and
+		// over, such as those of torrents being saved, don't bring about
+		WithCompactL0OnClose(true).
 		WithMemTableSize(16 << 20)
 
 	db, err := badger.Open(opts)
@@ -81,14 +84,16 @@ func (l *DB) runGC() {
 	for {
 		select {
 		case <-ticker.C:
-			for {
-				if err := l.db.RunValueLogGC(0.5); err != nil {
-					break
-				}
-			}
+			l.freeSpace()
 		case <-stop:
 			return
 		}
+	}
+}
+
+// freeSpace gives back the space of records that were written again since.
+func (l *DB) freeSpace() {
+	for l.db.RunValueLogGC(0.5) == nil {
 	}
 }
 

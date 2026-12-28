@@ -193,12 +193,11 @@ func qBitTorrentsCategoriesHandler(cs *categoryStore, routes []*config.Route, ss
 		cs.mu.RUnlock()
 
 		// Also add any routes that have active torrents
-		routes := ss.RoutesStats()
-		for _, r := range routes {
-			if _, exists := resp[r.Name]; !exists {
-				savePath := categoryPath(r.Name, fusePath, folders)
-				resp[r.Name] = gin.H{
-					"name":     r.Name,
+		for _, name := range ss.RouteNames() {
+			if _, exists := resp[name]; !exists {
+				savePath := categoryPath(name, fusePath, folders)
+				resp[name] = gin.H{
+					"name":     name,
 					"savePath": savePath,
 				}
 			}
@@ -281,7 +280,7 @@ func keepsOf(s keepLister) map[string]torrent.Kept {
 // newQBitTorrent describes t to a qBittorrent client. Its files can be read as soon as they're
 // known, so from then on it's complete, unless it's being saved to disk: then it's as complete
 // as what's written.
-func newQBitTorrent(t fs.Torrent, ts *torrent.TorrentStats, category, fusePath string, folders map[string]string, keeps map[string]torrent.Kept) qBitTorrent {
+func newQBitTorrent(t fs.Torrent, ts *torrent.TorrentStats, category, fusePath string, keeps map[string]torrent.Kept) qBitTorrent {
 	name := t.Name()
 	savePath := fusePath
 	if category != "" {
@@ -324,10 +323,11 @@ func newQBitTorrent(t fs.Torrent, ts *torrent.TorrentStats, category, fusePath s
 		qbt.Upspeed = int64(float64(ts.UploadedBytes) / ts.TimePassed)
 	}
 	k, kept := keeps[ts.Hash]
-	folder := folders[category]
-	saves := folder != "" && kept && k.Location == folder && k.From == ""
+	saves := kept && slices.Contains(k.Routes, category)
+	kept = saves || kept && k.ByHand // else it streams here, and only another route saves it
+	saves = saves && k.From == ""
 	if saves {
-		qbt.SavePath, qbt.ContentPath = folder, filepath.Join(folder, name)
+		qbt.SavePath, qbt.ContentPath = k.Location, filepath.Join(k.Location, name)
 	}
 	if info := t.Info(); info != nil {
 		size := info.TotalLength()
@@ -368,11 +368,15 @@ func (q *qBitTorrent) keep(k torrent.Kept) {
 	if k.State == torrent.KeepDone || k.From != "" {
 		return
 	}
-	q.Completed, q.Downloaded, q.AmountLeft = k.Done, k.Done, q.Size-k.Done
+	// an app that goes by these looks for the files once nothing is left, so until they're there, as
+	// while one chosen later waits for its turn, something is
+	q.AmountLeft = max(q.Size-k.Done, 1)
+	q.Completed = max(q.Size-q.AmountLeft, 0)
+	q.Downloaded = q.Completed
 	q.CompletionOn = -1
 	q.Progress = 0
 	if q.Size > 0 {
-		q.Progress = float64(k.Done) / float64(q.Size)
+		q.Progress = float64(q.Completed) / float64(q.Size)
 	}
 	q.Eta = qBitNoEta
 	if q.Dlspeed > 0 && k.State == torrent.KeepSaving {
@@ -381,11 +385,16 @@ func (q *qBitTorrent) keep(k torrent.Kept) {
 }
 
 // download gives a torrent of a route that saves to disk the state of a download. Once it's done, its
-// limit for seeding is reached, so that Radarr and Sonarr remove it when they have imported it.
+// limit for seeding is reached, so that Radarr and Sonarr remove it when they have imported it. They
+// also move its files then, so one that something else has too stays short of the limit, which has
+// them link or copy the files, and leave it.
 func (q *qBitTorrent) download(k torrent.Kept) {
 	switch {
 	case k.State == torrent.KeepDone:
-		q.State, q.RatioLimit = qBitStateSaved, 0
+		q.State = qBitStateSaved
+		if !k.Shared {
+			q.RatioLimit = 0
+		}
 	case k.State == torrent.KeepFailed:
 	case k.Waiting:
 		q.State = qBitStateQueued
@@ -477,8 +486,9 @@ func pageQBit(list []qBitTorrent, offset, limit int64) []qBitTorrent {
 	return list[start:end]
 }
 
-func qBitTorrentsInfoHandler(ss *torrent.Stats, s keepLister, fusePath string, folders map[string]string) gin.HandlerFunc {
+func qBitTorrentsInfoHandler(ss *torrent.Stats, s keepLister, who *askers, fusePath string) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		who.asked(c)
 		filter, _ := qBitParam(c, "filter")
 		sortBy, _ := qBitParam(c, "sort")
 		reverse, _ := qBitParam(c, "reverse")
@@ -506,7 +516,7 @@ func qBitTorrentsInfoHandler(ss *torrent.Stats, s keepLister, fusePath string, f
 			if len(wanted) > 0 && !wanted[hash] {
 				continue
 			}
-			ts, err := ss.Stats(hash)
+			ts, err := ss.BriefOf(hash)
 			if err != nil {
 				// removed between listing and reading its stats
 				continue
@@ -515,7 +525,7 @@ func qBitTorrentsInfoHandler(ss *torrent.Stats, s keepLister, fusePath string, f
 			if !byCategory {
 				in = ss.GetRouteFromHash(hash)
 			}
-			if qbt := newQBitTorrent(t, ts, in, fusePath, folders, keeps); qBitFilterMatches(filter, qbt.State) {
+			if qbt := newQBitTorrent(t, ts, in, fusePath, keeps); qBitFilterMatches(filter, qbt.State) {
 				resp = append(resp, qbt)
 			}
 		}
@@ -585,7 +595,6 @@ type qBitProperties struct {
 
 func qBitTorrentsPropertiesHandler(ss *torrent.Stats, s keepLister, conf *config.Root, fusePath string) gin.HandlerFunc {
 	connLimit := -1
-	folders := config.SaveFolders(conf.Routes)
 	if conf.Torrent != nil && conf.Torrent.MaxConnsPerTorrent > 0 {
 		connLimit = conf.Torrent.MaxConnsPerTorrent
 	}
@@ -602,7 +611,7 @@ func qBitTorrentsPropertiesHandler(ss *torrent.Stats, s keepLister, conf *config
 			c.String(http.StatusNotFound, torrent.ErrTorrentNotFound.Error())
 			return
 		}
-		qbt := newQBitTorrent(t, ts, ss.GetRouteFromHash(hash), fusePath, folders, keepsOf(s))
+		qbt := newQBitTorrent(t, ts, ss.GetRouteFromHash(hash), fusePath, keepsOf(s))
 		st := t.Stats()
 
 		// the totals are those torrents/info gives, and the session's what peers really sent
@@ -838,9 +847,9 @@ func addAll(adds []func() error) (succeeded int, firstErr error) {
 }
 
 // qBitTorrentsSetLocationHandler saves torrents' files to a folder for good, where qBittorrent
-// would move them there. It answers as qBittorrent 4.3.5 does: hashes it doesn't have are
-// skipped, and the files follow in the background.
-func qBitTorrentsSetLocationHandler(ss *torrent.Stats, s torrentService, fusePath string) gin.HandlerFunc {
+// would move them there, or has them stream when that's in the mount. It answers as qBittorrent
+// 4.3.5 does: hashes it doesn't have are skipped, and the files follow in the background.
+func qBitTorrentsSetLocationHandler(s torrentService, who *askers, fusePath string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var missing []string
 		for _, key := range []string{"hashes", "location"} {
@@ -858,7 +867,7 @@ func qBitTorrentsSetLocationHandler(ss *torrent.Stats, s torrentService, fusePat
 			return
 		}
 		hashes := strings.FieldsFunc(strings.ToLower(c.PostForm("hashes")), func(r rune) bool { return r == '|' })
-		others, err := stopSaving(ss, s, fusePath, hashes, location)
+		others, err := stream(s, fusePath, who.category(c), hashes, location)
 		if err == nil && (len(others) > 0 || len(hashes) == 0) {
 			err = s.SetLocation(others, location)
 		}
@@ -869,7 +878,7 @@ func qBitTorrentsSetLocationHandler(ss *torrent.Stats, s torrentService, fusePat
 			return
 		case errors.Is(err, torrent.ErrSaveFolder), errors.Is(err, torrent.ErrSaveNotWritable):
 			status = http.StatusForbidden
-		case errors.Is(err, torrent.ErrSaveMake), errors.Is(err, errSaved), errors.Is(err, torrent.ErrSaveRoute):
+		case errors.Is(err, torrent.ErrSaveMake), errors.Is(err, torrent.ErrSaved):
 			status = http.StatusConflict
 		}
 		log.Warn().Err(err).Str("location", location).Msg("torrents weren't saved to the folder asked for via qBit API")
@@ -878,46 +887,38 @@ func qBitTorrentsSetLocationHandler(ss *torrent.Stats, s torrentService, fusePat
 	}
 }
 
-var errSaved = errors.New("the torrent is saved to disk already, and its files stay there")
-
-// stopSaving stops saving the torrents that location is the place in the mount of, as that's where
-// an app that changes its mind has qBittorrent move them back to, and returns the others.
-func stopSaving(ss *torrent.Stats, s torrentService, fusePath string, hashes []string, location string) (others []string, err error) {
-	at := path.Clean(filepath.ToSlash(location))
-	keeps := s.Keeps()
+// stream has the torrents stream that location is the place in the mount of, which is where an app has
+// qBittorrent move one it doesn't want saved, and returns the others.
+func stream(s torrentService, mount, category string, hashes []string, location string) (others []string, err error) {
+	at, mount := path.Clean(filepath.ToSlash(location)), path.Clean(filepath.ToSlash(mount))
 	for _, h := range hashes {
-		in := path.Clean(filepath.ToSlash(fusePath))
-		if route := ss.GetRouteFromHash(h); route != "" {
-			in = path.Join(in, route)
-		}
-		if at != in {
+		routes := s.RoutesOf(h)
+		i := slices.IndexFunc(routes, func(r string) bool { return at == path.Join(mount, r) })
+		var route string
+		switch {
+		case i >= 0:
+			route = routes[i]
+		case at != mount || len(routes) == 0:
 			others = append(others, h)
 			continue
+		case slices.Contains(routes, category):
+			route = category
 		}
-		k, ok := keeps[h]
-		if !ok {
-			continue // it's there
-		}
-		if k.State == torrent.KeepDone {
-			return nil, errSaved
-		}
-		if err := s.StopKeep(h); err != nil && !errors.Is(err, torrent.ErrTorrentNotFound) {
+		if err := s.Stream(h, route); err != nil {
 			return nil, err
 		}
 	}
 	return others, nil
 }
 
-func qBitTorrentsDeleteHandler(s torrentService) gin.HandlerFunc {
+func qBitTorrentsDeleteHandler(s torrentService, who *askers) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		hashes := c.PostForm("hashes")
 		// qBit sends hashes separated by |
 		hashList := strings.Split(hashes, "|")
 
-		remove := s.RemoveFromHashOnly
-		if strings.EqualFold(c.PostForm("deleteFiles"), "true") {
-			remove = s.RemoveWithFiles // which are only those saved to disk
-		}
+		files := strings.EqualFold(c.PostForm("deleteFiles"), "true") // which are only those saved to disk
+		category := who.category(c)
 
 		var firstErr error
 		for _, h := range hashList {
@@ -925,7 +926,7 @@ func qBitTorrentsDeleteHandler(s torrentService) gin.HandlerFunc {
 			if h == "" {
 				continue
 			}
-			err := remove(h)
+			err := s.RemoveFor(category, h, files)
 			// qBittorrent skips the hashes it doesn't have. Its "all" isn't supported here, so
 			// that isn't answered as if everything had gone.
 			if err == nil || errors.Is(err, torrent.ErrTorrentNotFound) && h != "all" {
@@ -957,11 +958,10 @@ func qBitSyncMaindataHandler(ss *torrent.Stats, s keepLister, cs *categoryStore,
 			categories[cat] = gin.H{"name": cat, "savePath": savePath}
 		}
 		cs.mu.RUnlock()
-		routes := ss.RoutesStats()
-		for _, r := range routes {
-			if _, exists := categories[r.Name]; !exists {
-				savePath := categoryPath(r.Name, fusePath, folders)
-				categories[r.Name] = gin.H{"name": r.Name, "savePath": savePath}
+		for _, name := range ss.RouteNames() {
+			if _, exists := categories[name]; !exists {
+				savePath := categoryPath(name, fusePath, folders)
+				categories[name] = gin.H{"name": name, "savePath": savePath}
 			}
 		}
 
@@ -976,12 +976,12 @@ func qBitSyncMaindataHandler(ss *torrent.Stats, s keepLister, cs *categoryStore,
 			totalDownloadData += st.BytesReadData.Int64()
 			totalUploadData += st.BytesWrittenData.Int64()
 
-			ts, err := ss.Stats(hash)
+			ts, err := ss.BriefOf(hash)
 			if err != nil {
 				// removed between listing and reading its stats
 				continue
 			}
-			torrentsMap[hash] = newQBitTorrent(t, ts, ss.GetRouteFromHash(hash), fusePath, folders, keeps)
+			torrentsMap[hash] = newQBitTorrent(t, ts, ss.GetRouteFromHash(hash), fusePath, keeps)
 		}
 
 		gs := ss.GlobalStats()

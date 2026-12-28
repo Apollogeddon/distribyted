@@ -110,21 +110,22 @@ func (s *Service) RecordPeers() {
 }
 
 // recordPeers saves t's connected peers that have sent it data, ahead of those saved
-// before, if that changes the list.
-func (s *Service) recordPeers(t fs.Torrent) {
+// before, if that changes the list. It reports whether there are any.
+func (s *Service) recordPeers(t fs.Torrent) bool {
 	fresh := usefulPeers(t)
 	if len(fresh) == 0 {
-		return
+		return false
 	}
 	hash := t.InfoHash().HexString()
 	saved := s.db.LoadPeers(hash)
 	merged := mergePeers(fresh, saved, maxSavedPeers)
 	if slices.Equal(merged, saved) {
-		return
+		return true
 	}
 	if err := s.db.SavePeers(hash, merged); err != nil {
 		s.log.Warn().Err(err).Str(dlog.KeyHash, hash).Msg("saving the torrent's good peers")
 	}
+	return true
 }
 
 // offerPeers gives t its saved peers, which it tries before the addresses trackers and

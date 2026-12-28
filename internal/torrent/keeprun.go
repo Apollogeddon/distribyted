@@ -1,6 +1,7 @@
 package torrent
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1" //nolint:gosec // what BitTorrent names its pieces by
 	"errors"
@@ -29,15 +30,21 @@ const (
 	keepWindowPieces = 128
 	// keepBackOff is how long nothing is asked for after someone watching ran short.
 	keepBackOff = 2 * time.Second
-	// keepSaveEvery is how much of the work a crash can lose.
-	keepSaveEvery = 5 * time.Second
+	// keepSaveEvery is how much of the work a crash can lose. Each time adds the whole record to the
+	// database, which only gives the space back later.
+	keepSaveEvery = 30 * time.Second
 	// keepSweepEvery is how often the cache is looked through for pieces still to be written,
 	// before it evicts them.
 	keepSweepEvery = 500 * time.Millisecond
 	// keepStall is how long one that gets nothing goes before another has its turn.
 	keepStall = 5 * time.Minute
+	// keepStallAlone is that for one with nobody to get it from.
+	keepStallAlone = time.Minute
 	// keepRoomEvery is how often to look whether there's space again for those that ran out.
 	keepRoomEvery = 10 * time.Second
+	// keepFullWait is how long to wait when a write failed for want of space, however much there seems
+	// to be.
+	keepFullWait = time.Minute
 	// keepChecks is how often a piece can read back wrong before the disk is given up on.
 	keepChecks = 3
 )
@@ -81,8 +88,10 @@ type copyRun struct {
 	hashes map[string]bool // of the pieces asked for: some torrents repeat one
 	buf    []byte
 
+	unsynced   []int // written since the disk last took everything
+	peersKnown bool  // whether those that send it are saved already
+
 	hungryAt, savedAt, sweptAt, progressAt time.Time
-	dirty                                  bool
 }
 
 func (k *keeper) run(ctx context.Context, j *keepJob, t dfs.Torrent) error {
@@ -110,6 +119,9 @@ func (k *keeper) run(ctx context.Context, j *keepJob, t dfs.Torrent) error {
 		return err
 	}
 	for range keepChecks {
+		if err := r.adopt(ctx); err != nil {
+			return err
+		}
 		if err := r.openParts(); err != nil {
 			return err
 		}
@@ -187,6 +199,124 @@ func (r *copyRun) chooseFiles() error {
 	return nil
 }
 
+// adopt takes files that are there already for the torrent's, if they turn out to be, as when it was
+// saved before and deleted without them. All of each is read back, and nothing is written to it.
+func (r *copyRun) adopt(ctx context.Context) error {
+	there := map[int]*os.File{}
+	defer func() {
+		for _, f := range there {
+			_ = f.Close()
+		}
+	}()
+	was := map[int]os.FileInfo{}
+	for _, i := range r.d.numbers() {
+		f, _ := r.d.file(i)
+		if f.Stage == stageDone || r.parts[i] != nil {
+			continue
+		}
+		fi, err := r.root.Lstat(local(f.Path))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		taken := &takenName{name: f.Path, other: r.k.others(r.d, f.Path)}
+		if err != nil || taken.other || !fi.Mode().IsRegular() || fi.Size() != r.plan.files[i].length {
+			return taken.problem()
+		}
+		if there[i], err = r.root.Open(local(f.Path)); err != nil {
+			delete(there, i)
+			return taken.problem()
+		}
+		if was[i], err = there[i].Stat(); err != nil {
+			return err
+		}
+	}
+	if len(there) == 0 {
+		return nil
+	}
+	pieces := map[int]bool{}
+	for i := range there {
+		begin, end := r.plan.pieces(i)
+		for p := begin; p < end; p++ {
+			if pieces[p] {
+				continue
+			}
+			if err := r.yield(ctx); err != nil {
+				return err
+			}
+			if !r.matches(p, there) {
+				return (&takenName{name: r.plan.files[i].path}).problem()
+			}
+			pieces[p] = true
+		}
+	}
+	for i := range there {
+		f, _ := r.d.file(i)
+		now, err := r.root.Lstat(local(f.Path))
+		if err != nil || !os.SameFile(now, was[i]) || now.Size() != was[i].Size() || !now.ModTime().Equal(was[i].ModTime()) {
+			return (&takenName{name: f.Path}).problem() // changed as it was read
+		}
+		if err := ignoreMissing(r.root.Remove(local(r.d.partPath(i, f.Path)))); err != nil {
+			return err
+		}
+		r.d.setFile(i, copyFile{Path: f.Path, Stage: stageDone, Size: now.Size(), ModTime: now.ModTime().UnixNano(), Inode: inode(now), Adopted: true})
+	}
+	for p := range pieces {
+		r.d.setHas(p, false) // what files still to be written share with these is written with them
+		segs := r.plan.segments(p)
+		if !r.d.whole(segs) || slices.ContainsFunc(segs, func(s segment) bool {
+			f, ok := r.d.file(s.file)
+			return ok && f.Stage != stageDone
+		}) {
+			continue
+		}
+		r.d.setHas(p, true)
+		r.k.cache.keepPiece(copyPiece{r.d, p})
+		if !r.pt.PieceState(p).Complete {
+			r.pt.Piece(p).UpdateCompletion()
+		}
+	}
+	r.k.s.log.Info().Str(dlog.KeyHash, r.j.hash).Int("files", len(there)).Str("location", r.d.location).Msg("files of the torrent were there already")
+	r.k.save(r.j)
+	return nil
+}
+
+// matches reports whether a piece is the torrent's as the files in there have it. What it shares with
+// other files has to be here already.
+func (r *copyRun) matches(piece int, there map[int]*os.File) bool {
+	b := r.buf[:r.plan.pieceSize(piece)]
+	hash := func() bool { return sha1.Sum(b) == r.plan.hashes[piece] } //nolint:gosec // as above
+	all := true
+	for _, s := range r.plan.segments(piece) {
+		part := b[s.at : s.at+s.n]
+		switch f := there[s.file]; {
+		case s.file < 0:
+			clear(part)
+		case f == nil:
+			all = false
+		default:
+			if _, err := f.ReadAt(part, s.off); err != nil {
+				return false
+			}
+		}
+	}
+	if all {
+		return hash()
+	}
+	here := r.k.cache.readPiece(r.plan.hash(piece), b) && hash() || r.d.readEdgeAt(piece, b, 0) == nil && hash()
+	if !here {
+		return false
+	}
+	for _, s := range r.plan.segments(piece) {
+		if f := there[s.file]; f != nil {
+			got := make([]byte, s.n)
+			if _, err := f.ReadAt(got, s.off); err != nil || !bytes.Equal(got, b[s.at:s.at+s.n]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // openParts opens the files still to be finished, and works out what's missing from them.
 func (r *copyRun) openParts() error {
 	var closed []int
@@ -196,7 +326,7 @@ func (r *copyRun) openParts() error {
 			continue
 		}
 		if _, err := r.root.Lstat(local(f.Path)); err == nil {
-			return problemf(nil, "%s is already there", path.Base(f.Path))
+			return (&takenName{name: f.Path}).problem()
 		}
 		if _, err := r.root.Lstat(local(r.d.partPath(i, f.Path))); err != nil {
 			r.d.forgetPieces(i)
@@ -254,7 +384,9 @@ func (r *copyRun) close() {
 	for i := range r.asked {
 		r.release(i)
 	}
-	r.sync()
+	if err := r.sync(); err != nil {
+		r.k.s.log.Warn().Err(err).Str(dlog.KeyHash, r.j.hash).Msg("saving a torrent to disk stopped")
+	}
 	for _, f := range r.parts {
 		_ = f.Close()
 	}
@@ -263,20 +395,27 @@ func (r *copyRun) close() {
 	}
 }
 
-// sync has what was written reach the disk before it's recorded as written.
-func (r *copyRun) sync() {
+// sync has what was written reach the disk before it's recorded as written. When that fails, what was
+// written since it last worked is missing again: the system may have dropped it, and says so only once.
+func (r *copyRun) sync() error {
 	r.savedAt = time.Now()
-	if !r.dirty {
-		return
+	if len(r.unsynced) == 0 {
+		return nil
 	}
+	var err error
 	for _, f := range r.parts {
-		if err := f.Sync(); err != nil {
-			r.k.s.log.Warn().Err(err).Str(dlog.KeyHash, r.j.hash).Msg("a copy may not have reached the disk")
-			return
-		}
+		err = errors.Join(err, r.k.sync(f))
 	}
-	r.dirty = false
+	if err != nil {
+		for _, i := range r.unsynced {
+			r.d.setHas(i, false)
+			r.pt.Piece(i).UpdateCompletion()
+		}
+		err = fmt.Errorf("what was written may not have reached the disk: %w", err)
+	}
+	r.unsynced = nil
 	r.k.save(r.j)
+	return err
 }
 
 // fetch gets every missing piece and writes it.
@@ -289,6 +428,9 @@ func (r *copyRun) fetch(ctx context.Context) error {
 		if err := r.collect(ctx); err != nil {
 			return err
 		}
+		if !r.peersKnown { // they leave once it's all there, and it needs them again if it's to stream
+			r.peersKnown = r.k.s.recordPeers(r.t)
+		}
 		if time.Since(r.sweptAt) > keepSweepEvery {
 			if err := r.sweep(ctx); err != nil {
 				return err
@@ -299,12 +441,14 @@ func (r *copyRun) fetch(ctx context.Context) error {
 			return err
 		}
 		if time.Since(r.savedAt) > keepSaveEvery {
-			r.sync()
+			if err := r.sync(); err != nil {
+				return err
+			}
 		}
 		if len(r.asked) > 0 {
 			r.k.s.offerPeers(r.t)
 		}
-		if time.Since(r.progressAt) > keepStall && r.k.othersWait() {
+		if time.Since(r.progressAt) > stallFor(r.t.Stats().ActivePeers) && r.k.othersWait() {
 			return errKeepTurn
 		}
 		select {
@@ -313,8 +457,14 @@ func (r *copyRun) fetch(ctx context.Context) error {
 		case <-tick.C:
 		}
 	}
-	r.sync()
-	return nil
+	return r.sync()
+}
+
+func stallFor(peers int) time.Duration {
+	if peers == 0 {
+		return keepStallAlone
+	}
+	return keepStall
 }
 
 // collect writes the pieces asked for that have come.
@@ -323,7 +473,13 @@ func (r *copyRun) collect(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if !r.pt.PieceState(i).Complete {
+		st := r.pt.PieceState(i)
+		if !st.Complete {
+			if st.Ok && st.Priority == torrent.PiecePriorityNone && !st.Checking && !st.Marking {
+				// whoever else wanted it, such as a player, has gone or cancelled it for all
+				r.release(i)
+				r.todo = append([]int{i}, r.todo...)
+			}
 			continue
 		}
 		ok, err := r.write(i)
@@ -481,10 +637,10 @@ func (r *copyRun) write(i int) (bool, error) {
 			return false, fmt.Errorf("writing piece %d: %w", i, err)
 		}
 	}
-	r.dirty = true
+	r.unsynced = append(r.unsynced, i)
 	r.progressAt = time.Now()
 	r.d.setHas(i, true)
-	r.k.cache.keepPiece(hash, copyPiece{r.d, i})
+	r.k.cache.keepPiece(copyPiece{r.d, i})
 	if !r.pt.PieceState(i).Complete {
 		r.pt.Piece(i).UpdateCompletion()
 	}
@@ -501,15 +657,8 @@ func (r *copyRun) check(ctx context.Context) (wrong int, err error) {
 		if !r.unfinished(i) {
 			continue
 		}
-		// the disk is theirs first, too
-		for hungry := true; hungry; {
-			if _, hungry = dfs.Playback(); hungry {
-				select {
-				case <-ctx.Done():
-					return 0, ctx.Err()
-				case <-time.After(keepTick):
-				}
-			}
+		if err := r.yield(ctx); err != nil {
+			return 0, err
 		}
 		if !r.d.good(i, r.buf) {
 			wrong++
@@ -520,10 +669,25 @@ func (r *copyRun) check(ctx context.Context) (wrong int, err error) {
 	return wrong, nil
 }
 
+// yield waits while someone playing is short of data: the disk is theirs first, too.
+func (r *copyRun) yield(ctx context.Context) error {
+	for {
+		if _, hungry := dfs.Playback(); !hungry {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(keepTick):
+		}
+	}
+}
+
 // finish gives every file its real name, then removes the copy this one replaces.
 func (r *copyRun) finish() error {
 	for i, part := range r.parts {
-		if err := part.Sync(); err != nil {
+		if err := r.k.sync(part); err != nil {
+			r.d.forgetPieces(i)
 			return err
 		}
 		fi, err := part.Stat()
@@ -534,7 +698,7 @@ func (r *copyRun) finish() error {
 			return err
 		}
 		f, _ := r.d.file(i)
-		f.Stage, f.Size, f.ModTime = stageNaming, fi.Size(), fi.ModTime().UnixNano()
+		f.Stage, f.Size, f.ModTime, f.Inode = stageNaming, fi.Size(), fi.ModTime().UnixNano(), inode(fi)
 		r.d.setFile(i, f)
 	}
 	// so that a crash from here on leaves it known which files are this copy's
@@ -542,6 +706,9 @@ func (r *copyRun) finish() error {
 	for i := range r.parts {
 		f, _ := r.d.file(i)
 		if err := giveName(r.root, r.d.partPath(i, f.Path), f.Path); err != nil {
+			if taken := (*takenName)(nil); errors.As(err, &taken) {
+				taken.other = r.k.others(r.d, f.Path)
+			}
 			return err
 		}
 		f.Stage = stageDone
@@ -558,10 +725,11 @@ func (r *copyRun) finish() error {
 	r.j.mu.Lock()
 	old := r.j.old
 	r.j.old, r.j.finished, r.j.problem = nil, time.Now(), ""
+	r.j.forGood = r.j.forGood || slices.Contains(r.j.owners, keptByHand)
 	r.j.mu.Unlock()
 	r.k.save(r.j)
 	if old != nil {
-		r.k.cache.dropKept(func(p keptPiece) bool { c, ok := p.(copyPiece); return ok && c.d == old })
+		r.k.cache.dropKept(func(d *diskCopy) bool { return d == old })
 		if err := old.remove(removeAll); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			r.k.s.log.Warn().Err(err).Str(dlog.KeyHash, r.j.hash).Str("location", old.location).Msg("removing a moved torrent's old files")
 		}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anacrolix/torrent"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
@@ -21,8 +22,8 @@ func TestQBitTorrent_SavedToDisk(t *testing.T) {
 	hash := tor.hash.HexString()
 	ts := &dtorrent.TorrentStats{Hash: hash, Added: time.Unix(1000, 0)}
 	show := func(k dtorrent.Kept) qBitTorrent {
-		k.Hash = hash
-		return newQBitTorrent(tor, ts, "films", "/mnt", nil, map[string]dtorrent.Kept{hash: k})
+		k.Hash, k.ByHand = hash, true
+		return newQBitTorrent(tor, ts, "films", "/mnt", map[string]dtorrent.Kept{hash: k})
 	}
 	saved := filepath.Join("/disk", "Film.1")
 
@@ -32,6 +33,11 @@ func TestQBitTorrent_SavedToDisk(t *testing.T) {
 	require.InDelta(t, 0.25, q.Progress, 0)
 	require.Equal(t, []int64{1000, 1 << 30, 250, 750, -1}, []int64{q.Size, q.TotalSize, q.Completed, q.AmountLeft, q.CompletionOn})
 	require.Equal(t, int64(qBitNoEta), q.Eta)
+
+	// all of it written isn't all of it there
+	q = show(dtorrent.Kept{Location: "/disk", Size: 1000, Done: 1000})
+	require.Equal(t, int64(1), q.AmountLeft)
+	require.Less(t, q.Progress, 1.0)
 
 	q = show(dtorrent.Kept{Location: "/disk", State: dtorrent.KeepFailed, Size: 1000, Done: 250})
 	require.Equal(t, "error", q.State)
@@ -52,8 +58,14 @@ func TestQBitTorrent_SavedToDisk(t *testing.T) {
 
 	// one that isn't known yet has nothing to move
 	bare := &mockTorrent{hash: tor.hash, name: "Film.1"}
-	q = newQBitTorrent(bare, ts, "films", "/mnt", nil, map[string]dtorrent.Kept{hash: {Location: "/disk"}})
+	q = newQBitTorrent(bare, ts, "films", "/mnt", map[string]dtorrent.Kept{hash: {Location: "/disk", ByHand: true}})
 	require.Equal(t, "metaDL", q.State)
+
+	// what another route saves streams in this one
+	other := dtorrent.Kept{Location: "/disk", Size: 1000, Done: 250, Routes: []string{"films-4k"}}
+	q = newQBitTorrent(tor, ts, "films", "/mnt", map[string]dtorrent.Kept{hash: other})
+	require.Equal(t, []string{"uploading", "/mnt/films"}, []string{q.State, q.SavePath})
+	require.InDelta(t, 1, q.Progress, 0)
 
 	for state, filters := range map[string][]string{
 		"moving": {"moving", "all", "active"}, "error": {"errored", "all"},
@@ -69,16 +81,15 @@ func TestQBitTorrent_OfARouteThatSaves(t *testing.T) {
 	tor := sizedTorrent(1, 0)
 	hash := tor.hash.HexString()
 	folder := filepath.Join("/disk", "films")
-	folders := map[string]string{"films": folder}
 	ts := &dtorrent.TorrentStats{Hash: hash, Added: time.Unix(1000, 0)}
 	show := func(peers int, k *dtorrent.Kept) qBitTorrent {
 		ts.Peers = peers
 		keeps := map[string]dtorrent.Kept{}
 		if k != nil {
-			k.Hash, k.Location = hash, folder
+			k.Hash, k.Location, k.Routes = hash, folder, []string{"films"}
 			keeps[hash] = *k
 		}
-		return newQBitTorrent(tor, ts, "films", "/mnt", folders, keeps)
+		return newQBitTorrent(tor, ts, "films", "/mnt", keeps)
 	}
 	for state, tc := range map[string]struct {
 		peers   int
@@ -104,7 +115,12 @@ func TestQBitTorrent_OfARouteThatSaves(t *testing.T) {
 		}
 	}
 
-	q := show(1, nil)
+	// another app has it too, or someone wants it there for good: it isn't to be moved or removed
+	q := show(1, &dtorrent.Kept{Size: 1000, Done: 1000, State: dtorrent.KeepDone, Shared: true})
+	require.Equal(t, "pausedUP", q.State)
+	require.InDelta(t, -2, q.RatioLimit, 0)
+
+	q = show(1, nil)
 	require.Equal(t, "uploading", q.State, "one that streamed before the route saved")
 	require.Equal(t, "/mnt/films/Film.1", q.ContentPath)
 }
@@ -133,7 +149,7 @@ func TestQBitTorrentDelete_WithFiles(t *testing.T) {
 		removeWithFilesFunc:    func(h string) error { gone = append(gone, h); return nil },
 	}
 	r := gin.New()
-	r.POST("/delete", qBitTorrentsDeleteHandler(s))
+	r.POST("/delete", qBitTorrentsDeleteHandler(s, newAskers()))
 	for _, form := range []url.Values{
 		{"hashes": {"aa"}}, {"hashes": {"bb"}, "deleteFiles": {"false"}}, {"hashes": {"cc|dd"}, "deleteFiles": {"true"}},
 	} {
@@ -217,4 +233,107 @@ func TestTorrentPage_Save(t *testing.T) {
 	}
 	require.Equal(t, []string{hash}, svc.retried)
 	require.Equal(t, []string{hash}, svc.stopped)
+}
+
+// A torrent in the categories of two apps is removed only from that of the one that says so.
+func TestQBitTorrentDelete_SaysWhoseItIs(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	s := &mockTorrentService{removeFromHashOnlyFunc: func(string) error { return nil }}
+	who := newAskers()
+	r := gin.New()
+	r.GET("/info", qBitTorrentsInfoHandler(dtorrent.NewStats(), s, who, "/mnt"))
+	r.POST("/delete", qBitTorrentsDeleteHandler(s, who))
+	send := func(req *http.Request, app, sid string) {
+		req.Header.Set("User-Agent", app)
+		if sid != "" {
+			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+	}
+	list := func(app, sid, query string) {
+		send(httptest.NewRequest(http.MethodGet, "/info"+query, http.NoBody), app, sid)
+	}
+	list("Radarr", "a", "?category=films")
+	list("Radarr", "b", "?category=films-4k")
+	list("Sonarr", "", "?category=shows")
+	list("Radarr", "a", "?category=films")
+	list("Radarr", "a", "")
+	list("ui", "", "?category=films")
+	list("ui", "", "?category=shows")
+	for _, by := range [][2]string{{"Radarr", "a"}, {"Radarr", "b"}, {"Sonarr", ""}, {"ui", ""}, {"new", ""}} {
+		send(postForm("/delete", url.Values{"hashes": {"aa"}}), by[0], by[1])
+	}
+	require.Equal(t, []string{"films", "films-4k", "shows", "", ""}, s.removedFor)
+}
+
+// countingTorrent counts how often the client is asked for all its pieces.
+type countingTorrent struct {
+	*infoTorrent
+	asked int
+}
+
+func (t *countingTorrent) PieceStateRuns() torrent.PieceStateRuns {
+	t.asked++
+	return nil
+}
+
+// Apps poll these every few seconds, and going through every piece of every torrent takes a while.
+func TestQBitTorrents_PollingLeavesThePiecesAlone(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ss := dtorrent.NewStats()
+	tor := &countingTorrent{infoTorrent: sizedTorrent(1, 0)}
+	ss.AddRoute("films")
+	ss.Add("films", tor)
+	r := gin.New()
+	s := &mockTorrentService{}
+	r.GET("/info", qBitTorrentsInfoHandler(ss, s, newAskers(), "/mnt"))
+	r.GET("/categories", qBitTorrentsCategoriesHandler(newCategoryStore(), nil, ss, "/mnt"))
+	r.GET("/maindata", qBitSyncMaindataHandler(ss, s, newCategoryStore(), nil, "/mnt"))
+	for _, p := range []string{"/info", "/info?category=films", "/categories", "/maindata"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, http.NoBody))
+		require.Equal(t, http.StatusOK, w.Code)
+		require.Contains(t, w.Body.String(), "films", p)
+	}
+	require.Zero(t, tor.asked)
+}
+
+// Setting the location to a place in the mount says that a torrent is to stream, and whose it is.
+func TestQBitTorrentSetLocation_KnowsThePlacesInTheMount(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const a, b, unknown = "aa", "bb", "cc"
+	for _, c := range []struct {
+		location, category, hashes string
+		streamed, saved            []string
+	}{
+		{"/mnt/films", "", a + "|" + b, []string{a + " films"}, []string{b}},
+		{"/mnt/films/", "films-4k", a, []string{a + " films"}, nil},
+		{"/mnt/films-4k", "", a, []string{a + " films-4k"}, nil},
+		{"/mnt", "films-4k", a, []string{a + " films-4k"}, nil},
+		{"/mnt", "", a + "|" + b, []string{a + " ", b + " "}, nil},
+		{"/mnt", "other", b, []string{b + " "}, nil},
+		{"/mnt/other", "", a, nil, []string{a}},
+		{"/mnt/films/x", "", a, nil, []string{a}},
+		{"/mnt", "", unknown, nil, []string{unknown}},
+	} {
+		s := &mockTorrentService{routes: map[string][]string{a: {"films", "films-4k"}, b: {"shows"}}}
+		var saved []string
+		s.setLocationFunc = func(h []string, _ string) error { saved = h; return nil }
+		who := newAskers()
+		r := gin.New()
+		r.GET("/info", qBitTorrentsInfoHandler(dtorrent.NewStats(), s, who, "/mnt"))
+		r.POST("/setLocation", qBitTorrentsSetLocationHandler(s, who, "/mnt"))
+		if c.category != "" {
+			r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/info?category="+c.category, http.NoBody))
+		}
+		req := httptest.NewRequest(http.MethodPost, "/setLocation", strings.NewReader(url.Values{"hashes": {c.hashes}, "location": {c.location}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		require.Equal(t, c.streamed, s.streamed, "%+v", c)
+		require.Equal(t, c.saved, saved, "%+v", c)
+	}
 }

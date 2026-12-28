@@ -12,6 +12,7 @@ import (
 	atorrent "github.com/anacrolix/torrent"
 
 	"github.com/Apollogeddon/distribyted/internal/fs"
+	"github.com/Apollogeddon/distribyted/internal/testport"
 	"github.com/Apollogeddon/distribyted/internal/torrent/loader"
 )
 
@@ -19,8 +20,11 @@ import (
 // whose metadata db has.
 func packClient(t *testing.T, db loader.LoaderAdder) (c TorrentClient, magnet, hash string) {
 	t.Helper()
-	cfg := atorrent.TestingConfig(t)
-	client, err := atorrent.NewClient(cfg)
+	client, err := testport.Listen(func(port int) (*atorrent.Client, error) {
+		cfg := atorrent.TestingConfig(t)
+		cfg.ListenPort = port
+		return atorrent.NewClient(cfg)
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() { client.Close() })
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Apollogeddon/distribyted/internal/config"
 	"github.com/Apollogeddon/distribyted/internal/fs"
+	"github.com/Apollogeddon/distribyted/internal/testport"
 	dtorrent "github.com/Apollogeddon/distribyted/internal/torrent"
 )
 
@@ -44,9 +45,11 @@ func TestDropWithParkedRead(t *testing.T) {
 	st := &flakyStorage{ClientImpl: NewMapClientImpl()}
 	id, err := dtorrent.GetOrCreatePeerID(filepath.Join(dir, "ID"))
 	require.NoError(t, err)
-	c, err := dtorrent.NewClient(dtorrent.GuardReads(st, time.Minute), noopBEP44Store{}, &config.TorrentGlobal{
-		DisableDHT: true, DisableUPnP: true, DisableIPv6: true, ListenPort: -1,
-	}, id)
+	c, err := testport.Listen(func(port int) (*torrent.Client, error) {
+		return dtorrent.NewClient(dtorrent.GuardReads(st, time.Minute), noopBEP44Store{}, &config.TorrentGlobal{
+			DisableDHT: true, DisableUPnP: true, DisableIPv6: true,
+		}, id, listenOn(port))
+	})
 	require.NoError(t, err)
 	// the client stays open: closing it is what distribyted does only at exit
 
