@@ -122,12 +122,14 @@ templ torrentSave(s saveView, url string) {
 			<span>{ s.Amount }</span>
 			<span class="mono save-place">{ s.Place }</span>
 		</p>
-		if s.Level != "ok" {
+		if s.Level == "error" || s.Level != "ok" && !s.NoStop {
 			<div class="lead-actions">
 				if s.Level == "error" {
 					<button type="button" class="btn btn-secondary" hx-post={ url } hx-swap="none">Try again</button>
 				}
-				<button type="button" class="btn btn-plain danger" hx-delete={ url } hx-swap="none" hx-confirm={ "Stop saving “" + s.Title + "”? What's written so far is removed. It still streams." } data-confirm-title="Stop saving" data-confirm-label="Stop">Stop</button>
+				if !s.NoStop {
+					<button type="button" class="btn btn-plain danger" hx-delete={ url } hx-swap="none" hx-confirm={ "Stop saving “" + s.Title + "”? What's written so far is removed. It still streams." } data-confirm-title="Stop saving" data-confirm-label="Stop">Stop</button>
+				}
 			</div>
 		}
 	</section>

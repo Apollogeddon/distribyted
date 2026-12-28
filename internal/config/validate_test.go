@@ -1,6 +1,7 @@
 package config
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -145,4 +146,24 @@ func TestValidate_SaveFolders(t *testing.T) {
 	require.NoError(t, Validate(AddDefaults(&Root{HTTPGlobal: &HTTPGlobal{DisableAuth: true}, Torrent: &TorrentGlobal{SaveFolders: []string{folder}}})))
 	err := Validate(AddDefaults(&Root{HTTPGlobal: &HTTPGlobal{DisableAuth: true}, Torrent: &TorrentGlobal{SaveFolders: []string{folder, "films"}}}))
 	require.ErrorContains(t, err, `torrent.save_folders: "films" isn't an absolute path`)
+}
+
+func TestValidate_RouteSaveFolder(t *testing.T) {
+	t.Parallel()
+
+	folder := t.TempDir()
+	validate := func(save string, allowed ...string) error {
+		return Validate(AddDefaults(&Root{
+			HTTPGlobal: &HTTPGlobal{DisableAuth: true},
+			Torrent:    &TorrentGlobal{SaveFolders: allowed},
+			Routes:     []*Route{{Name: "films", SaveFolder: save}, {Name: "streams"}},
+		}))
+	}
+	require.NoError(t, validate(folder, folder))
+	require.NoError(t, validate(filepath.Join(folder, "films"), folder))
+	for _, save := range []string{filepath.Dir(folder), folder + "-other", filepath.Join(folder, "..", "other"), "films"} {
+		require.ErrorContains(t, validate(save, folder), `routes "films": save_folder`, save)
+	}
+	require.ErrorContains(t, validate(folder), "torrent.save_folders")
+	require.Equal(t, map[string]string{"films": folder}, SaveFolders([]*Route{{Name: "films", SaveFolder: folder + "/"}, {Name: "streams"}}))
 }

@@ -186,6 +186,19 @@ func (d *diskCopy) written(i int) int64 {
 
 // partPath is where a file is until it's finished: beside its real name, so that giving it that
 // is a rename, and under the torrent's hash, so that no other file is mistaken for it.
+// unwritten is how many bytes of the files being saved aren't written yet.
+func (d *diskCopy) unwritten() int64 {
+	p := d.planned()
+	if p == nil {
+		return 0
+	}
+	var n int64
+	for _, i := range d.numbers() {
+		n += p.files[i].length - d.written(i)
+	}
+	return n
+}
+
 func (d *diskCopy) partPath(i int, name string) string {
 	return path.Join(path.Dir(name), fmt.Sprintf(".distribyted-%s-%d.part", d.hash[:12], i))
 }

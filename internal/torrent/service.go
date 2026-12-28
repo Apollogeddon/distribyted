@@ -462,12 +462,17 @@ func (s *Service) wantedLocked(hash string) bool {
 // giveUp ends an add that didn't happen, so that the client doesn't go on fetching the metadata
 // of a torrent no route wants.
 func (s *Service) giveUp(p *pendingAdd, t fs.Torrent) {
+	hash := t.InfoHash().HexString()
 	s.adds.Lock()
-	defer s.adds.Unlock()
 	s.endAddLocked(p)
-	if hash := t.InfoHash().HexString(); !s.wantedLocked(hash) {
+	wanted := s.wantedLocked(hash)
+	if !wanted {
 		s.timings.Forget(hash)
 		fs.DropWhenIdle(hash, t.Drop)
+	}
+	s.adds.Unlock()
+	if !wanted && s.keeper != nil {
+		s.keeper.torrentRemoved(hash, removeUnfinished)
 	}
 }
 
@@ -502,6 +507,9 @@ func (s *Service) AddMagnet(r, m string) error {
 	if err := config.ValidateRouteName(r); err != nil {
 		return err
 	}
+	if err := s.checkSaves(r); err != nil {
+		return err
+	}
 	var hash string
 	if spec, err := metainfo.ParseMagnetUri(m); err == nil {
 		hash = spec.InfoHash.HexString()
@@ -522,6 +530,9 @@ func (s *Service) AddMagnet(r, m string) error {
 // magnets, so it is persisted as the magnet the file describes.
 func (s *Service) AddTorrentMetaInfo(r string, mi *metainfo.MetaInfo) error {
 	if err := config.ValidateRouteName(r); err != nil {
+		return err
+	}
+	if err := s.checkSaves(r); err != nil {
 		return err
 	}
 	m, err := mi.MagnetV2()
@@ -776,6 +787,13 @@ func (s *Service) addTorrent(p *pendingAdd, add func() (fs.Torrent, error), stor
 		s.giveUp(p, t)
 		return errRemovedWhileAdding
 	}
+	// before it's in the route, where nothing may take it for one that streams
+	if store != nil {
+		if err := s.saveInRoute(r, hash); err != nil {
+			s.giveUp(p, t)
+			return err
+		}
+	}
 	// it tells listeners of a new route, so not under the lock
 	s.addRoute(r)
 	listeners, err := s.putInRoute(p, hash, t, store)
@@ -874,6 +892,7 @@ func (s *Service) removeFromHash(r, h string, files removal) error {
 	}
 	s.log.Info().Str(dlog.KeyRoute, r).Str(dlog.KeyHash, h).Msg("removing torrent")
 
+	saved := s.savedFor(r, h)
 	listeners, err := s.takeOut(r, h)
 	if err != nil {
 		return err
@@ -885,7 +904,8 @@ func (s *Service) removeFromHash(r, h string, files removal) error {
 	for _, f := range listeners {
 		f(h)
 	}
-	if s.keeper != nil && len(s.s.GetRoutesFromHash(h)) == 0 {
+	left := s.s.GetRoutesFromHash(h)
+	if s.keeper != nil && (len(left) == 0 || saved && len(s.saveRoutes(left)) == 0) {
 		s.keeper.torrentRemoved(h, files)
 	}
 	return nil
@@ -971,7 +991,9 @@ func (s *Service) takeOut(r, h string) ([]func(string), error) {
 }
 
 // RemoveFromHashOnly removes a torrent by its hash alone, from every route that it's in, stored in
-// or being added to. It fails with ErrTorrentNotFound when there's nothing of it to remove.
+// or being added to. It fails with ErrTorrentNotFound when there's nothing of it to remove. One in
+// a route that saves it and in another that streams it leaves only the first, as an app that has
+// taken its files from there removes it.
 func (s *Service) RemoveFromHashOnly(h string) error {
 	return s.removeEverywhere(h, removeUnfinished)
 }
@@ -1003,6 +1025,15 @@ func (s *Service) removeEverywhere(h string, files removal) error {
 	s.adds.Unlock()
 	if len(routes) == 0 {
 		return fmt.Errorf("%w: %s", ErrTorrentNotFound, h)
+	}
+	saves := s.saveRoutes(routes)
+	switch {
+	case len(saves) == 0:
+	case files == removeLinked:
+		// only the stream was deleted
+		routes = slices.DeleteFunc(routes, func(r string) bool { return slices.Contains(saves, r) })
+	default:
+		routes = saves
 	}
 	slices.Sort(routes)
 	var errs []error

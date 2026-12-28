@@ -21,8 +21,9 @@ import (
 )
 
 // torrents/setLocation keeps a torrent for good: its files are downloaded in full and written to
-// a folder outside the mount, one torrent at a time, while the mount goes on streaming it. What's
-// written is read back from there, so nothing is downloaded or cached twice.
+// a folder outside the mount, a few torrents at a time, while the mount goes on streaming it. What's
+// written is read back from there, so nothing is downloaded or cached twice. A route with a
+// save_folder does so with every torrent added to it.
 
 var (
 	// ErrSaveFolder is returned for a folder torrents can't be saved to.
@@ -31,6 +32,9 @@ var (
 	ErrSaveNotWritable = errors.New("cannot write to directory")
 	// ErrSaveMake is returned for a folder that isn't there and can't be made.
 	ErrSaveMake = errors.New("cannot make save path")
+
+	// ErrSaveRoute is returned for a torrent that's saved because of the route it's in.
+	ErrSaveRoute = errors.New("its route saves every torrent to disk, so remove the torrent instead")
 
 	errKeepBusy = errors.New("still waiting for the disk; try again shortly")
 )
@@ -54,6 +58,10 @@ type Kept struct {
 	From    string
 	State   KeepState
 	Problem string // a short line
+	// Waiting is one being saved that waits for others to finish.
+	Waiting bool
+	// ByRoute is one saved because its route saves every torrent added to it.
+	ByRoute bool
 	// Size and Done are the bytes of the files being saved, and of those written.
 	Size, Done int64
 	// Files is how many bytes are written of each file being saved, by its number.
@@ -67,6 +75,8 @@ type KeepOptions struct {
 	Folders []string
 	// Never are folders that can't, even beneath one of Folders: the mount and the metadata.
 	Never []string
+	// Routes are the folders that routes save every torrent added to them to, by route.
+	Routes map[string]string
 	// Edges is where whole pieces go that files left out share with those saved.
 	Edges string
 	// Free stands in for asking the system how much of the disk is free, in tests.
@@ -75,6 +85,9 @@ type KeepOptions struct {
 
 // spareSpace is left free on the disk, for whatever else writes to it.
 const spareSpace = 1 << 30
+
+// keepAtOnce is how many torrents are saved at a time.
+const keepAtOnce = 3
 
 type keeper struct {
 	s     *Service
@@ -88,17 +101,24 @@ type keeper struct {
 	saving sync.Mutex
 	closed bool
 
+	// spacing is held while a job makes sure of its space, which the next one then leaves it
+	spacing sync.Mutex
+
 	mu      sync.Mutex
 	jobs    map[string]*keepJob
 	order   []string
-	current *keepJob
-	stop    context.CancelFunc // stops current
-	stopped chan struct{}      // closed once it has
+	running map[*keepJob]*keepRunning
 
 	wake   chan struct{}
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
+}
+
+type keepRunning struct {
+	stop    context.CancelFunc
+	stopped chan struct{} // closed once it has
+	spaced  bool          // made sure of its space
 }
 
 type keepJob struct {
@@ -129,7 +149,8 @@ func (s *Service) KeepCopies(cache *PieceCache, opts KeepOptions) error {
 	ctx, cancel := context.WithCancel(s.ctx)
 	k := &keeper{
 		s: s, cache: cache, opts: opts, free: freeSpace, jobs: map[string]*keepJob{},
-		wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, done: make(chan struct{}),
+		running: map[*keepJob]*keepRunning{},
+		wake:    make(chan struct{}, 1), ctx: ctx, cancel: cancel, done: make(chan struct{}),
 	}
 	if opts.Free != nil {
 		k.free = opts.Free
@@ -303,6 +324,56 @@ func (s *Service) SetLocation(hashes []string, location string) error {
 	return errors.Join(errs...)
 }
 
+// saveRoutes are those of routes that save their torrents to disk.
+func (s *Service) saveRoutes(routes []string) []string {
+	if s.keeper == nil {
+		return nil
+	}
+	var out []string
+	for _, r := range routes {
+		if s.keeper.opts.Routes[r] != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// checkSaves refuses a torrent for a route that saves to a folder it can't: it mustn't be streamed
+// instead.
+func (s *Service) checkSaves(route string) error {
+	if len(s.saveRoutes([]string{route})) == 0 {
+		return nil
+	}
+	return s.keeper.ready(s.keeper.opts.Routes[route])
+}
+
+// saveInRoute has a torrent that's being added to a route saved to disk, if that's what the route
+// does. It's never called for those a start loads: those that streamed go on streaming, and files
+// that an app has moved away stay away.
+func (s *Service) saveInRoute(route, hash string) error {
+	if len(s.saveRoutes([]string{route})) == 0 {
+		return nil
+	}
+	return s.keeper.keep(hash, s.keeper.opts.Routes[route])
+}
+
+// savedByRoute reports whether a torrent is saved by a route it's in.
+func (s *Service) savedByRoute(hash string) bool {
+	return slices.ContainsFunc(s.s.GetRoutesFromHash(hash), func(r string) bool { return s.savedFor(r, hash) })
+}
+
+// savedFor reports whether a torrent is being saved, or was, to a route's folder.
+func (s *Service) savedFor(route, hash string) bool {
+	if len(s.saveRoutes([]string{route})) == 0 {
+		return false
+	}
+	k := s.keeper
+	k.mu.Lock()
+	j := k.jobs[hash]
+	k.mu.Unlock()
+	return j != nil && j.copy().location == k.opts.Routes[route]
+}
+
 // RetryKeep goes on saving a torrent that stopped.
 func (s *Service) RetryKeep(hash string) error {
 	return s.changeKeep(hash, func(k *keeper, j *keepJob) {
@@ -314,6 +385,9 @@ func (s *Service) RetryKeep(hash string) error {
 // StopKeep gives up saving a torrent that isn't finished, and removes what was written since it
 // last was.
 func (s *Service) StopKeep(hash string) error {
+	if s.savedByRoute(hash) {
+		return ErrSaveRoute
+	}
 	return s.changeKeep(hash, func(k *keeper, j *keepJob) {
 		j.mu.Lock()
 		old, finished := j.old, !j.finished.IsZero()
@@ -368,12 +442,17 @@ func (s *Service) Keeps() map[string]Kept {
 	}
 	k.mu.Lock()
 	jobs := make([]*keepJob, 0, len(k.jobs))
+	running := map[*keepJob]bool{}
 	for _, j := range k.jobs {
 		jobs = append(jobs, j)
+		running[j] = k.running[j] != nil
 	}
 	k.mu.Unlock()
 	for _, j := range jobs {
-		out[j.hash] = j.kept()
+		v := j.kept()
+		v.Waiting = v.State == KeepSaving && !running[j]
+		v.ByRoute = s.savedByRoute(j.hash)
+		out[j.hash] = v
 	}
 	return out
 }
@@ -420,9 +499,9 @@ func (k *keeper) hold(hash string) (*keepJob, error) {
 	j.held = true
 	j.mu.Unlock()
 	var stopped chan struct{}
-	if k.current == j {
-		k.stop()
-		stopped = k.stopped
+	if r := k.running[j]; r != nil {
+		r.stop()
+		stopped = r.stopped
 	}
 	k.mu.Unlock()
 	if stopped != nil {
@@ -672,7 +751,9 @@ func (k *keeper) next() (*keepJob, dfs.Torrent) {
 	k.mu.Lock()
 	jobs := make([]*keepJob, 0, len(k.order))
 	for _, h := range k.order {
-		jobs = append(jobs, k.jobs[h])
+		if j := k.jobs[h]; k.running[j] == nil {
+			jobs = append(jobs, j)
+		}
 	}
 	k.mu.Unlock()
 	here := k.s.s.GetAllTorrents()
@@ -699,23 +780,57 @@ func (j *keepJob) runnable(layout bool) bool {
 	return !j.held && j.problem == "" && (layout || j.finished.IsZero())
 }
 
-// othersWait reports whether a job other than j could go on.
-func (k *keeper) othersWait(j *keepJob) bool {
+// othersWait reports whether a job waits that could go on.
+func (k *keeper) othersWait() bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if len(k.running) < keepAtOnce {
+		return false
+	}
 	for _, o := range k.jobs {
-		if o != j && o.runnable(false) {
+		if k.running[o] == nil && o.runnable(false) {
 			return true
 		}
 	}
 	return false
 }
 
+// spoken is how much of the disk the jobs running beside j still have to write. Those on other disks
+// count too, as which disk a folder is on can't be told everywhere.
+func (k *keeper) spoken(j *keepJob) int64 {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var n int64
+	for o, r := range k.running {
+		if o != j && r.spaced {
+			n += o.copy().unwritten()
+		}
+	}
+	return n
+}
+
+func (k *keeper) setSpaced(j *keepJob) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if r := k.running[j]; r != nil {
+		r.spaced = true
+	}
+}
+
 func (k *keeper) work() {
 	defer close(k.done)
 	k.checkFinished()
+	var runs sync.WaitGroup
+	defer runs.Wait()
 	for k.ctx.Err() == nil {
-		j, t := k.next()
+		var j *keepJob
+		var t dfs.Torrent
+		k.mu.Lock()
+		full := len(k.running) >= keepAtOnce
+		k.mu.Unlock()
+		if !full {
+			j, t = k.next()
+		}
 		if j == nil {
 			select {
 			case <-k.ctx.Done():
@@ -725,28 +840,33 @@ func (k *keeper) work() {
 			continue
 		}
 		ctx, cancel := context.WithCancel(k.ctx)
-		stopped := make(chan struct{})
+		r := &keepRunning{stop: cancel, stopped: make(chan struct{})}
 		k.mu.Lock()
 		// held since it was picked
 		start := j.runnable(false) && k.jobs[j.hash] == j && j.copy().planned() != nil
 		if start {
-			k.current, k.stop, k.stopped = j, cancel, stopped
+			k.running[j] = r
 		}
 		k.mu.Unlock()
-		if start {
+		if !start {
+			cancel()
+			continue
+		}
+		runs.Go(func() {
 			if err := k.run(ctx, j, t); err != nil && ctx.Err() == nil && !errors.Is(err, errKeepTurn) {
 				k.fail(j, err)
 			}
-		}
-		k.mu.Lock()
-		k.current = nil
-		// the others go first next time
-		if i := slices.Index(k.order, j.hash); i >= 0 {
-			k.order = append(slices.Delete(k.order, i, i+1), j.hash)
-		}
-		k.mu.Unlock()
-		cancel()
-		close(stopped)
+			k.mu.Lock()
+			delete(k.running, j)
+			// the others go first next time
+			if i := slices.Index(k.order, j.hash); i >= 0 {
+				k.order = append(slices.Delete(k.order, i, i+1), j.hash)
+			}
+			k.mu.Unlock()
+			cancel()
+			close(r.stopped)
+			k.nudge()
+		})
 	}
 }
 

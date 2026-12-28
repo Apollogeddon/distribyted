@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -41,7 +42,36 @@ func Validate(r *Root) error {
 		return err
 	}
 
-	return validateNumbers(r)
+	return errors.Join(validateNumbers(r), validateSaveFolders(r))
+}
+
+// validateSaveFolders rejects a route that saves to a folder torrents can't be saved to.
+func validateSaveFolders(r *Root) error {
+	var errs []error
+	for _, rt := range r.Routes {
+		if rt.SaveFolder == "" {
+			continue
+		}
+		in := r.Torrent != nil && filepath.IsAbs(rt.SaveFolder) && slices.ContainsFunc(r.Torrent.SaveFolders, func(f string) bool {
+			rel, err := filepath.Rel(f, rt.SaveFolder)
+			return err == nil && filepath.IsLocal(rel)
+		})
+		if !in {
+			errs = append(errs, fmt.Errorf("routes %q: save_folder %q isn't in any folder of torrent.save_folders", rt.Name, rt.SaveFolder))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// SaveFolders is where each route that saves its torrents to disk does, by route.
+func SaveFolders(routes []*Route) map[string]string {
+	out := map[string]string{}
+	for _, rt := range routes {
+		if rt.SaveFolder != "" {
+			out[rt.Name] = filepath.Clean(rt.SaveFolder)
+		}
+	}
+	return out
 }
 
 // validateNumbers rejects ports, timeouts and sizes out of range, and a torrent.ip that isn't one. 0 means the

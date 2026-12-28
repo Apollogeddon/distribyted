@@ -42,6 +42,9 @@ type keepEnv struct {
 	speed  int // bytes a second from the seeder, or 0 for unlimited
 	cache  int64
 	app    *TestApp
+	routes map[string]string // where routes save to
+
+	written bool // whether free goes down as files are written
 }
 
 func newKeepEnv(t *testing.T) *keepEnv {
@@ -62,7 +65,16 @@ func (e *keepEnv) start() {
 	app, err := NewTestAppKeep(e.dir, e.cache, dtorrent.KeepOptions{
 		Folders: []string{e.folder},
 		Never:   []string{e.dir},
-		Free:    func(string) (int64, bool) { return e.free.Load(), true },
+		Routes:  e.routes,
+		Free: func(string) (int64, bool) {
+			n := e.free.Load()
+			if e.written {
+				for _, k := range e.app.Service.Keeps() {
+					n -= k.Done
+				}
+			}
+			return n, true
+		},
 	}, func(c *atorrent.Client) { c.AddDialer(ThrottledDialer{BytesPerSecond: e.speed}) })
 	require.NoError(e.t, err)
 	e.app = app
@@ -109,6 +121,8 @@ type keepInfo struct {
 	TotalSize    int64   `json:"total_size"`
 	Completed    int64   `json:"completed"`
 	CompletionOn int64   `json:"completion_on"`
+	RatioLimit   float64 `json:"ratio_limit"`
+	Category     string  `json:"category"`
 }
 
 // info is what the API says of a torrent, or nothing while it isn't loaded yet.
@@ -125,9 +139,14 @@ func (e *keepEnv) info(hash string) keepInfo {
 // add seeds a pack and adds it to the app, returning its hash.
 func (e *keepEnv) add(name string, files []PackFile) string {
 	e.t.Helper()
+	return e.addTo(keepRoute, name, files)
+}
+
+func (e *keepEnv) addTo(route, name string, files []PackFile) string {
+	e.t.Helper()
 	mi, err := e.seeder.AddPack(name, files, keepPiece)
 	require.NoError(e.t, err)
-	require.NoError(e.t, e.app.Service.AddTorrentMetaInfo(keepRoute, &mi))
+	require.NoError(e.t, e.app.Service.AddTorrentMetaInfo(route, &mi))
 	hash := mi.HashInfoBytes().HexString()
 	e.connect(hash)
 	return hash

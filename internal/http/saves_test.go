@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ func TestQBitTorrent_SavedToDisk(t *testing.T) {
 	ts := &dtorrent.TorrentStats{Hash: hash, Added: time.Unix(1000, 0)}
 	show := func(k dtorrent.Kept) qBitTorrent {
 		k.Hash = hash
-		return newQBitTorrent(tor, ts, "films", "/mnt", map[string]dtorrent.Kept{hash: k})
+		return newQBitTorrent(tor, ts, "films", "/mnt", nil, map[string]dtorrent.Kept{hash: k})
 	}
 	saved := filepath.Join("/disk", "Film.1")
 
@@ -51,7 +52,7 @@ func TestQBitTorrent_SavedToDisk(t *testing.T) {
 
 	// one that isn't known yet has nothing to move
 	bare := &mockTorrent{hash: tor.hash, name: "Film.1"}
-	q = newQBitTorrent(bare, ts, "films", "/mnt", map[string]dtorrent.Kept{hash: {Location: "/disk"}})
+	q = newQBitTorrent(bare, ts, "films", "/mnt", nil, map[string]dtorrent.Kept{hash: {Location: "/disk"}})
 	require.Equal(t, "metaDL", q.State)
 
 	for state, filters := range map[string][]string{
@@ -61,6 +62,67 @@ func TestQBitTorrent_SavedToDisk(t *testing.T) {
 			require.Equal(t, strings.Contains(strings.Join(filters, " "), f), qBitFilterMatches(f, state), "%s in %s", state, f)
 		}
 	}
+}
+
+// In a route that saves to disk, a torrent is a download as Radarr and Sonarr know them.
+func TestQBitTorrent_OfARouteThatSaves(t *testing.T) {
+	tor := sizedTorrent(1, 0)
+	hash := tor.hash.HexString()
+	folder := filepath.Join("/disk", "films")
+	folders := map[string]string{"films": folder}
+	ts := &dtorrent.TorrentStats{Hash: hash, Added: time.Unix(1000, 0)}
+	show := func(peers int, k *dtorrent.Kept) qBitTorrent {
+		ts.Peers = peers
+		keeps := map[string]dtorrent.Kept{}
+		if k != nil {
+			k.Hash, k.Location = hash, folder
+			keeps[hash] = *k
+		}
+		return newQBitTorrent(tor, ts, "films", "/mnt", folders, keeps)
+	}
+	for state, tc := range map[string]struct {
+		peers   int
+		k       dtorrent.Kept
+		filters string
+	}{
+		"queuedDL":    {1, dtorrent.Kept{Waiting: true, Size: 1000}, "downloading"},
+		"stalledDL":   {0, dtorrent.Kept{Size: 1000}, "downloading stalled stalled_downloading"},
+		"downloading": {1, dtorrent.Kept{Size: 1000, Done: 250}, "downloading"},
+		"error":       {1, dtorrent.Kept{Size: 1000, State: dtorrent.KeepFailed}, "errored"},
+		"pausedUP":    {1, dtorrent.Kept{Size: 1000, Done: 1000, State: dtorrent.KeepDone}, "completed paused stopped"},
+	} {
+		q := show(tc.peers, &tc.k)
+		require.Equal(t, state, q.State)
+		require.Equal(t, []string{folder, filepath.Join(folder, "Film.1")}, []string{q.SavePath, q.ContentPath}, state)
+		limit := -2.0
+		if state == "pausedUP" {
+			limit = 0
+		}
+		require.InDelta(t, limit, q.RatioLimit, 0, state)
+		for _, f := range []string{"downloading", "stalled", "stalled_downloading", "errored", "completed", "paused", "stopped", "seeding", "moving"} {
+			require.Equal(t, slices.Contains(strings.Fields(tc.filters), f), qBitFilterMatches(f, state), "%s in %s", state, f)
+		}
+	}
+
+	q := show(1, nil)
+	require.Equal(t, "uploading", q.State, "one that streamed before the route saved")
+	require.Equal(t, "/mnt/films/Film.1", q.ContentPath)
+}
+
+func TestSaveView_OfARouteThatSaves(t *testing.T) {
+	v := newSaveView(dtorrent.Kept{Waiting: true, ByRoute: true, Size: 1000}, "Film", "/film")
+	require.Equal(t, "Waiting to be saved", v.Label)
+	page := func(v saveView) string {
+		var b strings.Builder
+		require.NoError(t, torrentSave(v, "/film/keep").Render(t.Context(), &b))
+		return b.String()
+	}
+	require.NotContains(t, page(v), "<button")
+	v = newSaveView(dtorrent.Kept{ByRoute: true, State: dtorrent.KeepFailed, Problem: "The disk is full"}, "Film", "/film")
+	require.Contains(t, page(v), "Try again")
+	require.NotContains(t, page(v), "Stop")
+	v.NoStop = false
+	require.Contains(t, page(v), "Stop saving")
 }
 
 func TestQBitTorrentDelete_WithFiles(t *testing.T) {

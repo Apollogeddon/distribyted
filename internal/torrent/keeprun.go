@@ -198,8 +198,10 @@ func (r *copyRun) openParts() error {
 		}
 		closed = append(closed, i)
 	}
-	if have, need, ok := r.space(); ok && len(closed) > 0 && have < need+spareSpace {
-		return problemf(nil, "Not enough space: %s free, needs %s", humanize.IBytes(uint64(have)), humanize.IBytes(uint64(need+spareSpace)))
+	if len(closed) > 0 {
+		if err := r.checkSpace(); err != nil {
+			return err
+		}
 	}
 	for _, i := range closed {
 		f, _ := r.d.file(i)
@@ -228,13 +230,19 @@ func (r *copyRun) unfinished(piece int) bool {
 	return slices.ContainsFunc(r.plan.segments(piece), func(s segment) bool { return r.parts[s.file] != nil })
 }
 
-// space is what's free, and what's still to be written.
-func (r *copyRun) space() (have, need int64, ok bool) {
-	for _, i := range r.d.numbers() {
-		need += r.plan.files[i].length - r.d.written(i)
+// checkSpace makes sure there's room for what's still to be written, beside what others are writing.
+func (r *copyRun) checkSpace() error {
+	r.k.spacing.Lock()
+	defer r.k.spacing.Unlock()
+	need := r.d.unwritten() + spareSpace
+	if have, ok := r.k.free(r.d.location); ok {
+		have = max(have-r.k.spoken(r.j), 0)
+		if have < need {
+			return problemf(nil, "Not enough space: %s free, needs %s", humanize.IBytes(uint64(have)), humanize.IBytes(uint64(need)))
+		}
 	}
-	have, ok = r.k.free(r.d.location)
-	return have, need, ok
+	r.k.setSpaced(r.j)
+	return nil
 }
 
 func (r *copyRun) close() {
@@ -291,7 +299,7 @@ func (r *copyRun) fetch(ctx context.Context) error {
 		if len(r.asked) > 0 {
 			r.k.s.offerPeers(r.t)
 		}
-		if time.Since(r.progressAt) > keepStall && r.k.othersWait(r.j) {
+		if time.Since(r.progressAt) > keepStall && r.k.othersWait() {
 			return errKeepTurn
 		}
 		select {
@@ -362,7 +370,7 @@ func (r *copyRun) ask(ctx context.Context) error {
 	window, pieces := int64(keepWindow), keepWindowPieces
 	if capacity, ok := r.k.cache.capacity(); ok {
 		// the client asks for no more than the cache holds, even of what doesn't go there
-		window = min(window, capacity/4)
+		window = min(window, capacity/(4*keepAtOnce))
 	}
 	playing, hungry := dfs.Playback()
 	if hungry {

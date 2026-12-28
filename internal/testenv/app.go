@@ -282,6 +282,11 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 		if o.torrent != nil {
 			o.torrent(conf.Torrent)
 		}
+		if o.keep != nil {
+			for r, f := range o.keep.Routes {
+				conf.Routes = append(conf.Routes, &config.Route{Name: r, SaveFolder: f})
+			}
+		}
 	}
 
 	var st storage.ClientImpl

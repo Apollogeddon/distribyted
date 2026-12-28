@@ -30,6 +30,7 @@ type saveView struct {
 	Label           string // "Saving to disk 42%", "Saved to disk", or what's wrong
 	Percent         int
 	Amount, Place   string
+	NoStop          bool // its route saves everything, so it only stops by being removed
 	at              time.Time
 }
 
@@ -46,7 +47,7 @@ func (s saveView) Icon() string {
 }
 
 func newSaveView(k torrent.Kept, title, href string) saveView {
-	v := saveView{ID: "save-" + k.Hash, Title: title, Href: href, Level: "wait", Place: k.Location, at: k.Finished}
+	v := saveView{ID: "save-" + k.Hash, Title: title, Href: href, Level: "wait", Place: k.Location, NoStop: k.ByRoute, at: k.Finished}
 	if k.Size > 0 {
 		v.Percent = int(k.Done * 100 / k.Size)
 		v.Amount = humanize.IBytes(uint64(k.Done)) + " of " + humanize.IBytes(uint64(k.Size))
@@ -59,6 +60,9 @@ func newSaveView(k torrent.Kept, title, href string) saveView {
 		v.Level, v.Label = "error", k.Problem
 	default:
 		v.Label = fmt.Sprintf("Saving to disk %d%%", v.Percent)
+		if k.Waiting && k.Done == 0 {
+			v.Label = "Waiting to be saved"
+		}
 	}
 	return v
 }

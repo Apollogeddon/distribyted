@@ -499,6 +499,7 @@ func load(configPath string, o overrides) error {
 func keepOptions(conf *config.Root, fusePath string) torrent.KeepOptions {
 	o := torrent.KeepOptions{
 		Folders: conf.Torrent.SaveFolders,
+		Routes:  config.SaveFolders(conf.Routes),
 		Edges:   filepath.Join(conf.Torrent.MetadataFolder, "kept-edges"),
 	}
 	for _, f := range []string{fusePath, conf.Torrent.MetadataFolder} {

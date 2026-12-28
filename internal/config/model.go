@@ -114,6 +114,9 @@ type Route struct {
 	// PreviousNames are names the route had before. At a start, the torrents added to them,
 	// and the links to files in them, are moved to this one.
 	PreviousNames []string `yaml:"previous_names,omitempty"`
+	// SaveFolder is where the files of every torrent that's added to the route from then on are
+	// saved, in or under one of torrent.save_folders. With none, the route streams.
+	SaveFolder string `yaml:"save_folder,omitempty"`
 }
 
 type Server struct {

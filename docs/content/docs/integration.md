@@ -108,17 +108,39 @@ curl -b cookies.txt http://localhost:4444/api/v2/torrents/setLocation \
   --data-urlencode "hashes=<hash>" --data-urlencode "location=/media/films"
 ```
 
-It answers at once and the files follow in the background, one torrent at a time:
+It answers at once and the files follow in the background, three torrents at a time:
 
 - **While it runs** the torrent is `moving`, with `progress` and `amount_left` for what's written and `save_path` still in the mount. Then it's `uploading`, with `save_path` at the new folder. If it stops, it's `error`, and the dashboard and the log say why. Asking again goes on from there, as does a restart.
 - **Streaming comes first.** Nothing is downloaded for it while someone playing is short of data, and one piece at a time while they aren't. It uses none of the cache, and the mount reads what's written from there.
 - **Files left out** with `torrents/filePrio` aren't written. One chosen later is added.
 - **A file gets its name** once it's complete and has been read back against the torrent's hashes. Until then it's a hidden `.part` file beside it. A file that's there already is never replaced: the torrent stops with an error.
-- **Free space is checked first.** Without room for the torrent and 1 GiB to spare, nothing is written. If something else fills the disk meanwhile, it stops with 512 MiB left, and keeps what's written for when it's asked again.
+- **Free space is checked first.** Without room for the torrent, those being saved beside it and 1 GiB to spare, nothing is written. If something else fills the disk meanwhile, it stops with 512 MiB left, and keeps what's written for when it's asked again.
 - **To stop,** set the location back to the torrent's `save_path` in the mount. What was written is removed and the torrent goes on streaming. One that's finished stays where it is, and this answers `409`.
 - **Deleting the torrent** leaves the files, unless `deleteFiles=true`. That removes only the files distribyted wrote and nobody has changed since. When the last link to the torrent in the mount is deleted, a saved file goes too if it has a hard link elsewhere, such as the one Radarr or Sonarr makes when it imports: your library keeps the file, and deleting it there frees the space.
 
 The answers are qBittorrent's: `400` without a `location`, `403` for a folder that can't be written to or isn't in `save_folders`, and `409` for one that can't be created. Setting another location once it's finished moves the files there, by copying, so it needs the room for both until it's done. Only torrents with version 1 hashes can be saved.
+
+### Saving everything in a category
+
+Give a route a `save_folder` and it's a category for ordinary downloads, so one distribyted can both stream and download for Radarr and Sonarr:
+
+```yaml
+torrent:
+  save_folders:
+    - /media/downloads
+routes:
+  - name: films-stream
+  - name: films
+    save_folder: /media/downloads/films
+```
+
+Add it to Radarr or Sonarr as a second qBittorrent client with this category, and turn on **Remove Completed** for it. Put the folder on the same disk as the library, so that importing takes no time or space.
+
+- **A torrent is finished once it's all there.** Until then it's `queuedDL`, `downloading`, or `stalledDL` with nobody to get it from. Then it's `pausedUP` with its seeding limit reached, so Radarr and Sonarr import it, then remove it with its files.
+- **It never streams instead.** While the folder is missing or can't be written to, adding a torrent fails.
+- **Only what's added from then on is saved.** Torrents already in the route go on streaming, and a file that was moved into a library isn't downloaded again at the next start.
+- **The same torrent can also be in a route that streams.** Deleting it through the API then removes only the download, and deleting the stream from the mount leaves the download.
+- **To stop one,** delete the torrent.
 
 ## Health Checks (Docker, Kubernetes)
 

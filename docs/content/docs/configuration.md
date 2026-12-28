@@ -105,6 +105,7 @@ routes:
 | `torrents` | A list of specific torrents, each a `magnet_uri` or a `torrent_path` to a local `.torrent` file. |
 | `torrent_folder` | A local directory to watch for `.torrent` files to add automatically. |
 | `previous_names` | Names the route had before. At each start, the torrents added to them, and the links, folders and files made in them or showing a file in them, move to this route. |
+| `save_folder` | Saves every torrent that's added to the route from then on in this folder, as an [ordinary download](../integration/#saving-everything-in-a-category). It has to be one of `torrent.save_folders`, or in one. Without it, the route streams. |
 
 To rename a route, change its `name` and list the old one in `previous_names`:
 
