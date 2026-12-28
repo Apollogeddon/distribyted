@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.10.0](https://github.com/Apollogeddon/distribyted/compare/v1.9.0...v1.10.0) (2026-12-28)
+
+
+### Features
+
+* Stream a torrent of a route that saves ([#223](https://github.com/Apollogeddon/distribyted/issues/223)) ([825df4c](https://github.com/Apollogeddon/distribyted/commit/825df4c3dc31e8c998e0ed6270b4566fadd4c9fa))
+
+
+### Bug Fixes
+
+* Find a saved torrent's seeders again once it streams ([825df4c](https://github.com/Apollogeddon/distribyted/commit/825df4c3dc31e8c998e0ed6270b4566fadd4c9fa))
+* Refuse to copy a video into the mount instead of losing it ([825df4c](https://github.com/Apollogeddon/distribyted/commit/825df4c3dc31e8c998e0ed6270b4566fadd4c9fa))
+* Remove a torrent with its last link where its route saves downloads ([#225](https://github.com/Apollogeddon/distribyted/issues/225)) ([2e8e8c4](https://github.com/Apollogeddon/distribyted/commit/2e8e8c46c3e34a6bd4f5518dbdb4289c4a5ad06a))
+* Save torrents to disk without stalling, losing data or asking for more than it needs ([825df4c](https://github.com/Apollogeddon/distribyted/commit/825df4c3dc31e8c998e0ed6270b4566fadd4c9fa))
+
 ## [1.9.0](https://github.com/Apollogeddon/distribyted/compare/v1.8.3...v1.9.0) (2026-12-28)
 
 
