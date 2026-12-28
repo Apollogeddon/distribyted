@@ -88,7 +88,8 @@ type copyRun struct {
 	hashes map[string]bool // of the pieces asked for: some torrents repeat one
 	buf    []byte
 
-	unsynced []int // written since the disk last took everything
+	unsynced   []int // written since the disk last took everything
+	peersKnown bool  // whether those that send it are saved already
 
 	hungryAt, savedAt, sweptAt, progressAt time.Time
 }
@@ -426,6 +427,9 @@ func (r *copyRun) fetch(ctx context.Context) error {
 	for len(r.todo) > 0 || len(r.asked) > 0 {
 		if err := r.collect(ctx); err != nil {
 			return err
+		}
+		if !r.peersKnown { // they leave once it's all there, and it needs them again if it's to stream
+			r.peersKnown = r.k.s.recordPeers(r.t)
 		}
 		if time.Since(r.sweptAt) > keepSweepEvery {
 			if err := r.sweep(ctx); err != nil {

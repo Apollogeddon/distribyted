@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	atorrent "github.com/anacrolix/torrent"
 	"github.com/stretchr/testify/require"
 
 	dtorrent "github.com/Apollogeddon/distribyted/internal/torrent"
@@ -321,4 +322,25 @@ func TestSaveStream_SaidBeforeItsMetadata(t *testing.T) {
 	e.requireStreamed(saveRoute, "Film", film)
 	require.Empty(t, e.app.Service.Keeps())
 	require.Empty(t, e.onDisk())
+}
+
+// Seeders leave a torrent that has it all, and nothing but the saved ones may find them again for
+// minutes: a film saved, then streamed, has to play at once all the same.
+func TestSaveStream_FindsItsSeedersAgain(t *testing.T) {
+	e := newSaveEnv(t)
+	e.start()
+	film := randomContent(406, 6<<20)
+	mi, err := e.seeder.AddPack("Film", []PackFile{{Path: []string{"film.mkv"}, Content: film}}, keepPiece)
+	require.NoError(t, err)
+	require.NoError(t, e.app.Service.AddTorrentMetaInfo(saveRoute, &mi))
+	tor, ok := e.app.Client.Torrent(mi.HashInfoBytes())
+	require.True(t, ok)
+	tor.AddPeers([]atorrent.PeerInfo{{Addr: stringAddr(loopback(e.seeder.PeerAddr())), Trusted: true}}) // once only
+	e.waitIn(saveRoute, "pausedUP")
+	for _, c := range tor.PeerConns() {
+		_ = c.Close()
+	}
+	require.Eventually(t, func() bool { return tor.Stats().ActivePeers == 0 }, 30*time.Second, 10*time.Millisecond)
+	e.toMount(mi.HashInfoBytes().HexString(), "/fuse/"+saveRoute)
+	e.requireStreamed(saveRoute, "Film", film)
 }
