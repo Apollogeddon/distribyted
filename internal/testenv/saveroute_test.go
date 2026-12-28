@@ -1,6 +1,7 @@
 package testenv
 
 import (
+	"bytes"
 	"net/http"
 	"net/url"
 	"os"
@@ -57,7 +58,10 @@ func TestSaveRoute_IsADownloadUntilItsAllThere(t *testing.T) {
 		require.Contains(t, []string{"queuedDL", "stalledDL", "downloading"}, i.State)
 		require.Equal(t, int64(-1), i.CompletionOn)
 		require.InDelta(t, -2, i.RatioLimit, 0)
-		require.NoFileExists(t, filepath.Join(folder, "Film", "film.mkv"), "not under its name before it's whole")
+		// it may have finished since that answer
+		if got, err := os.ReadFile(filepath.Join(folder, "Film", "film.mkv")); err == nil {
+			require.True(t, bytes.Equal(film, got), "not under its name before it's whole")
+		}
 	}
 	require.True(t, saw)
 	i := e.waitState(hash, "pausedUP")
