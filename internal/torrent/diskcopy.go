@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // diskCopy is a torrent's files in a folder outside the mount, or on their way there. A file is
@@ -30,7 +31,13 @@ type diskCopy struct {
 	have  []byte   // a bit for each piece written
 	bytes map[int]int64
 	bad   []atomic.Bool // pieces found not to be there after all
+
+	stuck atomic.Int32 // reads the disk hasn't answered in time
 }
+
+// diskWait is how long the disk has to answer a read before it's taken for gone: more than one takes
+// to spin up, and less than a read of the mount has, so that can still get the data from peers.
+const diskWait = 15 * time.Second
 
 type fileStage int
 
@@ -361,19 +368,49 @@ var _ keptPiece = copyPiece{}
 
 func (c copyPiece) Size() int64 { return c.d.planned().pieceSize(c.i) }
 func (c copyPiece) Intact() bool {
-	return c.d.has(c.i) && !c.d.bad[c.i].Load()
+	return c.d.has(c.i) && !c.d.bad[c.i].Load() && c.d.stuck.Load() == 0
 }
 func (c copyPiece) Distrust() { c.d.bad[c.i].Store(true) }
 
 // ReadAt distrusts a piece that can't be read, so that the client finds it gone, as if it had been
-// evicted, and downloads it again.
+// evicted, and downloads it again. So it does with one that isn't answered in time, and until it is,
+// with every other: a disk can go away without its reads ever failing, as a network one does.
 func (c copyPiece) ReadAt(b []byte, off int64) (int, error) {
-	n, err := c.d.readAt(c.i, b, off)
-	if err != nil && !errors.Is(err, io.EOF) {
+	type result struct {
+		n   int
+		err error
+	}
+	buf := make([]byte, len(b)) // of its own, as a late read may still write to it
+	res := make(chan result, 1)
+	var late atomic.Int32
+	go func() {
+		n, err := c.d.readAt(c.i, buf, off)
+		res <- result{n, err}
+		if !late.CompareAndSwap(0, 1) {
+			c.d.stuck.Add(-1)
+		}
+	}()
+	timeout := time.NewTimer(diskWait)
+	defer timeout.Stop()
+	var r result
+	select {
+	case r = <-res:
+	case <-timeout.C:
+		c.d.stuck.Add(1)
+		if !late.CompareAndSwap(0, 1) { // it was just in time
+			c.d.stuck.Add(-1)
+			r = <-res
+			break
+		}
+		r.err = errDiskStuck
+	}
+	if r.err != nil && !errors.Is(r.err, io.EOF) {
 		c.Distrust()
 	}
-	return n, err
+	return copy(b, buf[:r.n]), r.err
 }
+
+var errDiskStuck = errors.New("the disk isn't answering")
 
 // makeDirs makes the folders a file goes in, noting those that weren't there.
 func (d *diskCopy) makeDirs(root *os.Root, name string) error {

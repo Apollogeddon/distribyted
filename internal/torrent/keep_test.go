@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/stretchr/testify/require"
@@ -231,4 +232,42 @@ func TestService_KnowsWhoACopyIsFor(t *testing.T) {
 	require.False(t, s.savedFor("films", hash("c")), "it's only in the same folder")
 	require.False(t, s.savedFor("streams", hash("a")))
 	require.Equal(t, KeepDone, s.Keeps()[hash("a")].State)
+}
+
+// Removing files from a disk that doesn't answer holds up nothing but adding that torrent again.
+func TestKeeper_ADiskThatHangsHoldsUpNobodyElse(t *testing.T) {
+	stuck, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	db := &MockLoaderAdder{Kept: map[string][]byte{stuck: []byte(`{"copy":{"location":"/x"},"owners":[""]}`)}}
+	s := NewService(nil, db, NewStats(), nil, 1, 1, false, false, NewTimings())
+	t.Cleanup(s.cancel)
+	require.NoError(t, s.KeepCopies(nil, KeepOptions{Edges: t.TempDir()}))
+	t.Cleanup(s.StopKeeping)
+	k := s.keeper
+	asked, answer := make(chan struct{}), make(chan struct{})
+	k.jobs[stuck].cur.open = func(string) (*os.Root, error) {
+		close(asked)
+		<-answer
+		return nil, os.ErrNotExist
+	}
+	removed := make(chan struct{})
+	go func() {
+		k.torrentRemoved(stuck, removeAll)
+		close(removed)
+	}()
+	<-asked
+	require.NoError(t, k.keep(other, t.TempDir(), keptByHand))
+	require.Contains(t, s.Keeps(), other)
+	require.NotContains(t, s.Keeps(), stuck)
+
+	again := make(chan error, 1)
+	go func() { again <- k.keep(stuck, t.TempDir(), keptByHand) }()
+	select {
+	case err := <-again:
+		require.Fail(t, "its files are still being removed", "%v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(answer)
+	<-removed
+	require.NoError(t, <-again)
+	require.Contains(t, s.Keeps(), stuck)
 }

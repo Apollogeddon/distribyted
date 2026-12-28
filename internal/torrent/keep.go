@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/anacrolix/torrent/bencode"
@@ -116,10 +117,12 @@ type keeper struct {
 	// spacing is held while a job makes sure of its space, which the next one then leaves it
 	spacing sync.Mutex
 
-	mu      sync.Mutex
-	jobs    map[string]*keepJob
-	order   []string
-	running map[*keepJob]*keepRunning
+	mu    sync.Mutex
+	jobs  map[string]*keepJob
+	order []string
+	// removing are the torrents whose files are being removed, by hash, until that's done
+	removing map[string]chan struct{}
+	running  map[*keepJob]*keepRunning
 
 	wake   chan struct{}
 	ctx    context.Context
@@ -171,8 +174,9 @@ func (s *Service) KeepCopies(cache *PieceCache, opts KeepOptions) error {
 	ctx, cancel := context.WithCancel(s.ctx)
 	k := &keeper{
 		s: s, cache: cache, opts: opts, free: freeSpace, sync: (*os.File).Sync, jobs: map[string]*keepJob{},
-		running: map[*keepJob]*keepRunning{},
-		wake:    make(chan struct{}, 1), ctx: ctx, cancel: cancel, done: make(chan struct{}),
+		removing: map[string]chan struct{}{},
+		running:  map[*keepJob]*keepRunning{},
+		wake:     make(chan struct{}, 1), ctx: ctx, cancel: cancel, done: make(chan struct{}),
 	}
 	if opts.Free != nil {
 		k.free = opts.Free
@@ -579,8 +583,17 @@ func (k *keeper) nudge() {
 // keep saves a torrent to location for owner. One that's saved already only moves there for someone
 // who asked for that, not for a route.
 func (k *keeper) keep(hash, location, owner string) error {
+	if !k.awaitRemoval(hash) {
+		return errKeepBusy
+	}
 	k.ops.Lock()
 	defer k.ops.Unlock()
+	k.mu.Lock()
+	removing := k.removing[hash] != nil
+	k.mu.Unlock()
+	if removing {
+		return errKeepBusy
+	}
 	j, err := k.hold(hash)
 	if err != nil {
 		return err
@@ -650,6 +663,7 @@ func (k *keeper) addOwner(j *keepJob, owner string) {
 // routeLeft forgets a torrent that a route no longer has, with the files written for it that which
 // says, unless what else has it wants them. in tells which routes have it.
 func (k *keeper) routeLeft(hash, route string, in func() []string, which removal) {
+	defer k.awaitRemoval(hash)
 	k.ops.Lock()
 	defer k.ops.Unlock()
 	left := in()
@@ -782,9 +796,27 @@ func (d *diskCopy) forgetUnheld() {
 
 // torrentRemoved forgets a torrent that's gone, with the files written for it that which says.
 func (k *keeper) torrentRemoved(hash string, which removal) {
+	defer k.awaitRemoval(hash)
 	k.ops.Lock()
 	defer k.ops.Unlock()
 	k.removed(hash, which)
+}
+
+// awaitRemoval waits for a torrent's files to be removed, if they are being, and reports whether they
+// were in time. ops mustn't be held, as a disk that doesn't answer isn't the other torrents' problem.
+func (k *keeper) awaitRemoval(hash string) bool {
+	k.mu.Lock()
+	done := k.removing[hash]
+	k.mu.Unlock()
+	if done == nil {
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(diskWait):
+		return false
+	}
 }
 
 func (k *keeper) removed(hash string, which removal) {
@@ -797,18 +829,28 @@ func (k *keeper) removed(hash string, which removal) {
 		return
 	}
 	k.detach(j)
-	defer k.forget(j) // after the files, or a crash in between would leave them nobody's
-	j.mu.Lock()
-	copies := []*diskCopy{j.cur, j.old}
-	j.mu.Unlock()
-	for _, d := range copies {
-		if d == nil {
-			continue
+	done := make(chan struct{})
+	k.mu.Lock()
+	k.removing[hash] = done
+	k.mu.Unlock()
+	go func() {
+		j.mu.Lock()
+		copies := []*diskCopy{j.cur, j.old}
+		j.mu.Unlock()
+		for _, d := range copies {
+			if d == nil {
+				continue
+			}
+			if err := d.remove(which); err != nil {
+				k.s.log.Warn().Err(err).Str(dlog.KeyHash, hash).Str("location", d.location).Msg("removing a torrent's files from the disk")
+			}
 		}
-		if err := d.remove(which); err != nil {
-			k.s.log.Warn().Err(err).Str(dlog.KeyHash, hash).Str("location", d.location).Msg("removing a torrent's files from the disk")
-		}
-	}
+		k.forget(j) // after the files, or a crash in between would leave them nobody's
+		k.mu.Lock()
+		delete(k.removing, hash)
+		k.mu.Unlock()
+		close(done)
+	}()
 }
 
 // filesChosen goes on with a finished copy when a file it hasn't got was chosen since, and starts
@@ -910,6 +952,7 @@ func (k *keeper) goOn() {
 		if stopped && taken != nil && k.nameFree(d, taken) {
 			k.s.log.Info().Str(dlog.KeyHash, j.hash).Str("location", d.location).Msg("the name is free again; saving goes on")
 			j.setProblem("")
+			k.nudge()
 			continue
 		}
 		if !stopped || !noRoom {
@@ -920,6 +963,7 @@ func (k *keeper) goOn() {
 		}
 		k.s.log.Info().Str(dlog.KeyHash, j.hash).Str("location", d.location).Msg("there's space again; saving goes on")
 		j.setProblem("")
+		k.nudge()
 		return
 	}
 }
@@ -1035,12 +1079,19 @@ func (k *keeper) setSpaced(j *keepJob) {
 func (k *keeper) work() {
 	defer close(k.done)
 	k.checkFinished()
+	var looking atomic.Bool
 	var runs sync.WaitGroup
 	defer runs.Wait()
 	var roomAt time.Time
 	for k.ctx.Err() == nil {
 		if time.Since(roomAt) > keepRoomEvery {
-			k.goOn()
+			// on its own, as the disk of any of them may not answer
+			if looking.CompareAndSwap(false, true) {
+				go func() {
+					defer looking.Store(false)
+					k.goOn()
+				}()
+			}
 			roomAt = time.Now()
 		}
 		var j *keepJob
@@ -1091,41 +1142,54 @@ func (k *keeper) work() {
 }
 
 // checkFinished finds the finished copies' files that were moved, removed or changed while
-// distribyted wasn't running, so that the mount doesn't count on them.
+// distribyted wasn't running, so that the mount doesn't count on them. It does so in the background,
+// each of the configuration's folders apart from the others, as one's disk may not answer.
 func (k *keeper) checkFinished() {
 	k.mu.Lock()
-	jobs := make([]*keepJob, 0, len(k.jobs))
-	for _, j := range k.jobs {
-		jobs = append(jobs, j)
-	}
+	jobs := slices.Collect(maps.Values(k.jobs))
 	k.mu.Unlock()
+	copies := map[string][]*diskCopy{}
 	for _, j := range jobs {
 		j.mu.Lock()
-		copies := []*diskCopy{j.cur, j.old}
-		j.mu.Unlock()
-		for _, d := range copies {
+		for _, d := range []*diskCopy{j.cur, j.old} {
 			if d == nil || d.planned() == nil {
 				continue
 			}
-			root, err := d.open(d.location)
-			for _, i := range d.numbers() {
-				if f, _ := d.file(i); f.Stage != stageDone {
-					continue
+			folder, _, _ := k.allowed(d.location)
+			copies[folder] = append(copies[folder], d)
+		}
+		j.mu.Unlock()
+	}
+	for _, ds := range copies {
+		go func() {
+			for _, d := range ds {
+				if k.ctx.Err() != nil {
+					return
 				}
-				if err == nil {
-					if f, ferr := d.openFile(root, i); ferr == nil {
-						_ = f.Close()
-						continue
-					}
-				}
-				begin, end := d.planned().pieces(i)
-				for p := begin; p < end; p++ {
-					copyPiece{d, p}.Distrust()
-				}
+				d.checkFinished()
 			}
-			if err == nil {
-				_ = root.Close()
+		}()
+	}
+}
+
+func (d *diskCopy) checkFinished() {
+	root, err := d.open(d.location)
+	if err == nil {
+		defer root.Close()
+	}
+	for _, i := range d.numbers() {
+		if f, _ := d.file(i); f.Stage != stageDone {
+			continue
+		}
+		if err == nil {
+			if f, ferr := d.openFile(root, i); ferr == nil {
+				_ = f.Close()
+				continue
 			}
+		}
+		begin, end := d.planned().pieces(i)
+		for p := begin; p < end; p++ {
+			copyPiece{d, p}.Distrust()
 		}
 	}
 }
