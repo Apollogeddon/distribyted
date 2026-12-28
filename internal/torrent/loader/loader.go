@@ -46,6 +46,12 @@ type LoaderAdder interface {
 	ListAdded() (map[string]time.Time, error)
 	ForgetAdded(hash string) error
 
+	// SaveKeep keeps how far writing a torrent's files to disk has got (torrents/setLocation).
+	// ListKeeps returns them all by hash, and ForgetKeep drops one.
+	SaveKeep(hash string, record []byte) error
+	ListKeeps() (map[string][]byte, error)
+	ForgetKeep(hash string) error
+
 	// SavedHashes lists the torrents something is saved for, so that what's kept for a
 	// torrent no longer loaded from anywhere can be forgotten.
 	SavedHashes() ([]string, error)

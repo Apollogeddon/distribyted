@@ -27,6 +27,7 @@ const (
 	peersRootKey    = "/peers"
 	unlistedRootKey = "/unlisted"
 	addedRootKey    = "/added"
+	keepRootKey     = "/keep"
 )
 
 type DB struct {
@@ -379,6 +380,32 @@ func (l *DB) ForgetAdded(hash string) error {
 	return l.forget(path.Join(addedRootKey, hash))
 }
 
+func (l *DB) SaveKeep(hash string, record []byte) error {
+	return l.save(path.Join(keepRootKey, hash), record)
+}
+
+func (l *DB) ListKeeps() (map[string][]byte, error) {
+	out := map[string][]byte{}
+	err := l.db.View(func(txn *badger.Txn) error {
+		it := txn.NewIterator(badger.DefaultIteratorOptions)
+		defer it.Close()
+		prefix := []byte(keepRootKey + "/")
+		for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
+			v, err := it.Item().ValueCopy(nil)
+			if err != nil {
+				return err
+			}
+			out[string(it.Item().Key()[len(prefix):])] = v
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (l *DB) ForgetKeep(hash string) error {
+	return l.forget(path.Join(keepRootKey, hash))
+}
+
 func (l *DB) SavedHashes() ([]string, error) {
 	var hashes []string
 	err := l.db.View(func(txn *badger.Txn) error {
@@ -386,7 +413,7 @@ func (l *DB) SavedHashes() ([]string, error) {
 		opts.PrefetchValues = false
 		it := txn.NewIterator(opts)
 		defer it.Close()
-		for _, root := range []string{infoRootKey, peersRootKey, unlistedRootKey, addedRootKey} {
+		for _, root := range []string{infoRootKey, peersRootKey, unlistedRootKey, addedRootKey, keepRootKey} {
 			prefix := []byte(root + "/")
 			for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 				h := string(it.Item().Key()[len(prefix):])

@@ -252,3 +252,28 @@ func TestDB_RoutesOf(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, routes)
 }
+
+func TestDB_Keeps(t *testing.T) {
+	dir := t.TempDir()
+	db, err := NewDB(dir)
+	require.NoError(t, err)
+	const h = "c9e15763f722f23e98a29decdfae341b98d53056"
+	require.NoError(t, db.SaveKeep(h, []byte("half")))
+	require.NoError(t, db.SaveKeep(h, []byte("most")))
+	require.NoError(t, db.Close())
+
+	db, err = NewDB(dir)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	keeps, err := db.ListKeeps()
+	require.NoError(t, err)
+	require.Equal(t, map[string][]byte{h: []byte("most")}, keeps, "kept across a restart")
+	saved, err := db.SavedHashes()
+	require.NoError(t, err)
+	require.Equal(t, []string{h}, saved, "so it's forgotten with a torrent that's gone")
+
+	require.NoError(t, db.ForgetKeep(h))
+	keeps, err = db.ListKeeps()
+	require.NoError(t, err)
+	require.Empty(t, keeps)
+}

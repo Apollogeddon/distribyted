@@ -48,6 +48,16 @@ func (s *Service) Files(hash string) ([]TorrentFile, error) {
 // ListFiles has the torrent's folder list the files with those numbers, or leave them out, in
 // every route it's in. The other files stay as they are.
 func (s *Service) ListFiles(hash string, numbers []int, listed bool) error {
+	if err := s.listFiles(hash, numbers, listed); err != nil {
+		return err
+	}
+	if s.keeper != nil {
+		s.keeper.filesChosen(hash)
+	}
+	return nil
+}
+
+func (s *Service) listFiles(hash string, numbers []int, listed bool) error {
 	s.choosing.Lock()
 	defer s.choosing.Unlock()
 	files, err := s.Files(hash)

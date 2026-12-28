@@ -45,6 +45,8 @@ The HTTP server (`internal/http`) protects everything except `/login`, static as
 - **Magnet Database**: All added torrents and routes are stored in a BoltDB database (`magnetdb`), ensuring your library persists after a restart.
 - **Piece Completion**: A separate BoltDB database tracks which pieces are already available on disk to avoid redundant downloads.
 
+- **Saved torrents**: How far each torrent being [saved to disk](../integration/#saving-a-torrent-to-disk) has got is stored in `magnetdb` too, so it goes on after a restart. The few pieces that files left out share with those saved are kept whole in `kept-edges`, in the metadata folder.
+
 ## Archive Mounting
 One of Distribyted's unique features is its ability to "mount" archives (`.zip`, `.rar`, `.7z`) found within torrents.
 - When an archive file is detected, the VFS can spawn a sub-filesystem.

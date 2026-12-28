@@ -60,7 +60,10 @@ func TestQBitTorrentsMockEndpoints(t *testing.T) {
 type fakeFiles struct {
 	files []torrent.TorrentFile
 	err   error
+	keeps map[string]torrent.Kept
 }
+
+func (f *fakeFiles) Keeps() map[string]torrent.Kept { return f.keeps }
 
 func (f *fakeFiles) Files(string) ([]torrent.TorrentFile, error) { return f.files, f.err }
 

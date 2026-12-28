@@ -115,7 +115,11 @@ type dashboardStats struct {
 	Fetched          fetchedView
 	Chart            chartView
 	Playing          []playingView
-	Recent           []recentView
+	// Saves are the torrents being saved to disk, and those saved in the last day; MoreSaves
+	// counts the ones that aren't listed.
+	Saves     []saveView
+	MoreSaves int
+	Recent    []recentView
 	// Routes are the ones a torrent can be added to.
 	Routes []string
 }
@@ -358,12 +362,16 @@ func (d *dashboard) stats(now time.Time, opened bool) dashboardStats {
 		problems = append(problems, pr)
 	}
 
+	saveProblems := d.addSaves(&st, now, links.titles)
+
 	var loading torrent.LoadProgress
 	if d.opts.loading != nil {
 		loading = d.opts.loading()
 	}
 	st.Loading = loading.Pending
 	problems = append(problems, d.addTorrents(&st, now, links.titles, troubled)...)
+
+	problems = append(problems, saveProblems...)
 
 	need := func(id, title, label, text, href, action string) {
 		st.Needs = append(st.Needs, needView{ID: "need-" + id, Title: title, Label: label, Href: href, Action: action})

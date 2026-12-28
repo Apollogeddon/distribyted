@@ -16,6 +16,7 @@ import (
 // The cache's capacity is told to the client, which then retries a failed read without limit; the
 // storage is guarded against that (GuardReads).
 func PieceStorage(cache *PieceCache, partial *filecache.Cache, giveUpAfter time.Duration) storage.ClientImpl {
+	cache.takeAside(partial)
 	capacity := cache.capacity
 	provider := cache.provider(partial.AsResourceProvider())
 	st := GuardReads(storage.NewResourcePiecesOpts(provider, storage.ResourcePiecesOpts{Capacity: &capacity}), giveUpAfter)

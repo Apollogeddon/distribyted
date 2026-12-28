@@ -1,0 +1,810 @@
+package torrent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/anacrolix/torrent/bencode"
+	"github.com/anacrolix/torrent/metainfo"
+
+	dfs "github.com/Apollogeddon/distribyted/internal/fs"
+	dlog "github.com/Apollogeddon/distribyted/internal/log"
+)
+
+// torrents/setLocation keeps a torrent for good: its files are downloaded in full and written to
+// a folder outside the mount, one torrent at a time, while the mount goes on streaming it. What's
+// written is read back from there, so nothing is downloaded or cached twice.
+
+var (
+	// ErrSaveFolder is returned for a folder torrents can't be saved to.
+	ErrSaveFolder = errors.New("torrents can't be saved there")
+	// ErrSaveNotWritable is returned for a folder that can't be written to.
+	ErrSaveNotWritable = errors.New("cannot write to directory")
+	// ErrSaveMake is returned for a folder that isn't there and can't be made.
+	ErrSaveMake = errors.New("cannot make save path")
+
+	errKeepBusy = errors.New("still waiting for the disk; try again shortly")
+)
+
+// KeepState is how far saving a torrent to disk has got.
+type KeepState int
+
+const (
+	// KeepSaving is one being saved, or waiting for its turn or its metadata.
+	KeepSaving KeepState = iota
+	// KeepFailed is one that stopped, for the reason in Problem.
+	KeepFailed
+	// KeepDone is one whose files are all there.
+	KeepDone
+)
+
+// Kept is a torrent saved to disk, or being saved.
+type Kept struct {
+	Hash, Location string
+	// From is where an earlier copy is until this one is finished.
+	From    string
+	State   KeepState
+	Problem string // a short line
+	// Size and Done are the bytes of the files being saved, and of those written.
+	Size, Done int64
+	// Files is how many bytes are written of each file being saved, by its number.
+	Files    map[int]int64
+	Finished time.Time
+}
+
+// KeepOptions are where torrents can be saved.
+type KeepOptions struct {
+	// Folders are those that can be written to, with everything beneath them.
+	Folders []string
+	// Never are folders that can't, even beneath one of Folders: the mount and the metadata.
+	Never []string
+	// Edges is where whole pieces go that files left out share with those saved.
+	Edges string
+	// Free stands in for asking the system how much of the disk is free, in tests.
+	Free func(dir string) (int64, bool)
+}
+
+// spareSpace is left free on the disk, for whatever else writes to it.
+const spareSpace = 1 << 30
+
+type keeper struct {
+	s     *Service
+	cache *PieceCache
+	opts  KeepOptions
+	free  func(dir string) (int64, bool)
+
+	// ops is held while a job is changed from outside its run
+	ops sync.Mutex
+	// saving is held while records are saved, which must stop before the database closes
+	saving sync.Mutex
+	closed bool
+
+	mu      sync.Mutex
+	jobs    map[string]*keepJob
+	order   []string
+	current *keepJob
+	stop    context.CancelFunc // stops current
+	stopped chan struct{}      // closed once it has
+
+	wake   chan struct{}
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+type keepJob struct {
+	hash string
+
+	mu       sync.Mutex
+	cur, old *diskCopy // old is the finished copy cur replaces
+	problem  string
+	finished time.Time
+	held     bool // being changed, so it mustn't start
+}
+
+func (j *keepJob) copy() *diskCopy {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.cur
+}
+
+type keepRecord struct {
+	Copy     *diskCopyRecord `json:"copy"`
+	Old      *diskCopyRecord `json:"old,omitempty"`
+	Finished time.Time       `json:"finished,omitzero"`
+}
+
+// KeepCopies lets torrents be saved to disk (SetLocation), and goes on with those that were being
+// saved. It must be called before Load, so that the client finds the pieces already there.
+func (s *Service) KeepCopies(cache *PieceCache, opts KeepOptions) error {
+	ctx, cancel := context.WithCancel(s.ctx)
+	k := &keeper{
+		s: s, cache: cache, opts: opts, free: freeSpace, jobs: map[string]*keepJob{},
+		wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, done: make(chan struct{}),
+	}
+	if opts.Free != nil {
+		k.free = opts.Free
+	}
+	records, err := s.db.ListKeeps()
+	if err != nil {
+		cancel()
+		return fmt.Errorf("reading what's being saved to disk: %w", err)
+	}
+	for hash, b := range records {
+		var r keepRecord
+		if err := json.Unmarshal(b, &r); err != nil || r.Copy == nil || len(hash) != 2*metainfo.HashSize {
+			s.log.Error().Err(err).Str(dlog.KeyHash, hash).Msg("a torrent's saved copy can't be made sense of")
+			continue
+		}
+		j := &keepJob{hash: hash, cur: k.restore(hash, r.Copy), finished: r.Finished}
+		if r.Old != nil {
+			j.old = k.restore(hash, r.Old)
+		}
+		k.jobs[hash] = j
+		k.order = append(k.order, hash)
+		if b, ok := s.db.LoadInfo(hash); ok {
+			var info metainfo.Info
+			if err := bencode.Unmarshal(b, &info); err == nil {
+				k.plan(j, &info)
+			}
+		}
+	}
+	slices.Sort(k.order)
+	s.keeper = k
+	go k.work()
+	return nil
+}
+
+func (k *keeper) newCopy(hash, location string) *diskCopy {
+	return &diskCopy{hash: hash, location: location, edges: filepath.Join(k.opts.Edges, hash), open: k.open}
+}
+
+func (k *keeper) restore(hash string, r *diskCopyRecord) *diskCopy {
+	d := k.newCopy(hash, r.Location)
+	d.files, d.dirs, d.have = r.Files, r.Dirs, r.Have
+	return d
+}
+
+// plan gives a job's copies their layout, and has the mount read the pieces they hold.
+func (k *keeper) plan(j *keepJob, info *metainfo.Info) {
+	p, err := planCopy(info)
+	if err != nil {
+		k.fail(j, err)
+		return
+	}
+	j.mu.Lock()
+	copies := []*diskCopy{j.cur, j.old}
+	j.mu.Unlock()
+	for _, d := range copies {
+		if d == nil || d.planned() != nil {
+			continue
+		}
+		d.setPlan(p)
+		for i := range p.hashes {
+			if d.has(i) {
+				k.cache.keepPiece(p.hash(i), copyPiece{d, i})
+			}
+		}
+	}
+}
+
+// allowed is the folder of the configuration that location is in, and its path beneath it.
+func (k *keeper) allowed(location string) (folder, rel string, err error) {
+	if len(k.opts.Folders) == 0 {
+		return "", "", fmt.Errorf("%w: list the folders they may be saved to in torrent.save_folders", ErrSaveFolder)
+	}
+	if !filepath.IsAbs(location) {
+		return "", "", fmt.Errorf("%w: %s isn't an absolute path", ErrSaveFolder, location)
+	}
+	for _, f := range k.opts.Never {
+		if _, in := beneath(f, location); in {
+			return "", "", fmt.Errorf("%w: %s is distribyted's own", ErrSaveFolder, location)
+		}
+	}
+	for _, f := range k.opts.Folders {
+		if rel, in := beneath(f, location); in {
+			return filepath.Clean(f), rel, nil
+		}
+	}
+	return "", "", fmt.Errorf("%w: %s isn't in any folder of torrent.save_folders", ErrSaveFolder, location)
+}
+
+func beneath(folder, p string) (rel string, in bool) {
+	if folder == "" {
+		return "", false
+	}
+	rel, err := filepath.Rel(folder, p)
+	return rel, err == nil && filepath.IsLocal(rel)
+}
+
+// open opens a location so that nothing outside its folder can be reached through it, whatever a
+// torrent's names or the links on the disk say.
+func (k *keeper) open(location string) (*os.Root, error) {
+	folder, rel, err := k.allowed(location)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(folder)
+	if err != nil || rel == "." {
+		return root, err
+	}
+	defer root.Close()
+	return root.OpenRoot(rel)
+}
+
+// ready makes a location if it isn't there, and checks that it can be written to. A folder of the
+// configuration itself isn't made: when it's missing, its disk most likely isn't mounted.
+func (k *keeper) ready(location string) error {
+	folder, rel, err := k.allowed(location)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrSaveMake, err)
+	}
+	defer root.Close()
+	if err := root.MkdirAll(rel, 0o777); err != nil && rel != "." {
+		return fmt.Errorf("%w: %w", ErrSaveMake, err)
+	}
+	dir, err := root.OpenRoot(rel)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrSaveMake, err)
+	}
+	defer dir.Close()
+	name := fmt.Sprintf(".distribyted-%x.tmp", rand.Uint64()) //nolint:gosec // only has to be unused
+	f, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil && !isDiskFull(err) {
+		return fmt.Errorf("%w: %w", ErrSaveNotWritable, err)
+	}
+	if err == nil {
+		_ = f.Close()
+		_ = dir.Remove(name)
+	}
+	return nil
+}
+
+// SetLocation saves the torrents' files to location for good, or with one saved already, moves it
+// there. Those not here are left out, and "all" on its own is every torrent.
+func (s *Service) SetLocation(hashes []string, location string) error {
+	k := s.keeper
+	if k == nil {
+		return fmt.Errorf("%w: saving isn't set up", ErrSaveFolder)
+	}
+	if filepath.IsAbs(location) {
+		location = filepath.Clean(location)
+	}
+	if err := k.ready(location); err != nil {
+		return err
+	}
+	here := s.s.GetAllTorrents()
+	if len(hashes) == 1 && hashes[0] == "all" {
+		hashes = hashes[:0:0]
+		for h := range here {
+			hashes = append(hashes, h)
+		}
+		slices.Sort(hashes)
+	}
+	var errs []error
+	for _, h := range hashes {
+		if here[h] != nil {
+			errs = append(errs, k.keep(h, location))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// RetryKeep goes on saving a torrent that stopped.
+func (s *Service) RetryKeep(hash string) error {
+	return s.changeKeep(hash, func(k *keeper, j *keepJob) {
+		j.setProblem("")
+		k.save(j)
+	})
+}
+
+// StopKeep gives up saving a torrent that isn't finished, and removes what was written since it
+// last was.
+func (s *Service) StopKeep(hash string) error {
+	return s.changeKeep(hash, func(k *keeper, j *keepJob) {
+		j.mu.Lock()
+		old, finished := j.old, !j.finished.IsZero()
+		j.mu.Unlock()
+		if finished {
+			return
+		}
+		if old == nil && k.trim(j) {
+			j.mu.Lock()
+			j.problem, j.finished = "", time.Now()
+			j.mu.Unlock()
+			k.save(j)
+			return
+		}
+		k.discard(j)
+		if old == nil {
+			k.drop(j)
+			return
+		}
+		j.mu.Lock()
+		j.cur, j.old, j.problem, j.finished = old, nil, "", time.Now()
+		j.mu.Unlock()
+		k.save(j)
+	})
+}
+
+func (s *Service) changeKeep(hash string, change func(*keeper, *keepJob)) error {
+	k := s.keeper
+	if k == nil {
+		return ErrTorrentNotFound
+	}
+	k.ops.Lock()
+	defer k.ops.Unlock()
+	j, err := k.hold(hash)
+	if err != nil {
+		return err
+	}
+	if j == nil {
+		return ErrTorrentNotFound
+	}
+	defer k.release(j)
+	change(k, j)
+	return nil
+}
+
+// Keeps are the torrents saved to disk, or being saved, by hash.
+func (s *Service) Keeps() map[string]Kept {
+	out := map[string]Kept{}
+	k := s.keeper
+	if k == nil {
+		return out
+	}
+	k.mu.Lock()
+	jobs := make([]*keepJob, 0, len(k.jobs))
+	for _, j := range k.jobs {
+		jobs = append(jobs, j)
+	}
+	k.mu.Unlock()
+	for _, j := range jobs {
+		out[j.hash] = j.kept()
+	}
+	return out
+}
+
+func (j *keepJob) kept() Kept {
+	j.mu.Lock()
+	cur, old := j.cur, j.old
+	v := Kept{Hash: j.hash, Location: cur.location, Problem: j.problem, Finished: j.finished, Files: map[int]int64{}}
+	j.mu.Unlock()
+	if old != nil {
+		v.From = old.location
+	}
+	switch {
+	case !v.Finished.IsZero():
+		v.State = KeepDone
+	case v.Problem != "":
+		v.State = KeepFailed
+	}
+	if p := cur.planned(); p != nil {
+		for _, i := range cur.numbers() {
+			v.Files[i] = cur.written(i)
+			v.Size += p.files[i].length
+			v.Done += v.Files[i]
+		}
+	}
+	return v
+}
+
+func (j *keepJob) setProblem(p string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.problem = p
+}
+
+// hold stops a job, if it runs, and keeps it stopped until release. ops must be held.
+func (k *keeper) hold(hash string) (*keepJob, error) {
+	k.mu.Lock()
+	j := k.jobs[hash]
+	if j == nil {
+		k.mu.Unlock()
+		return nil, nil
+	}
+	j.mu.Lock()
+	j.held = true
+	j.mu.Unlock()
+	var stopped chan struct{}
+	if k.current == j {
+		k.stop()
+		stopped = k.stopped
+	}
+	k.mu.Unlock()
+	if stopped != nil {
+		select {
+		case <-stopped:
+		case <-time.After(15 * time.Second): // a disk that doesn't answer
+			k.release(j)
+			return nil, errKeepBusy
+		}
+	}
+	return j, nil
+}
+
+func (k *keeper) release(j *keepJob) {
+	j.mu.Lock()
+	j.held = false
+	j.mu.Unlock()
+	k.nudge()
+}
+
+func (k *keeper) nudge() {
+	select {
+	case k.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (k *keeper) keep(hash, location string) error {
+	k.ops.Lock()
+	defer k.ops.Unlock()
+	j, err := k.hold(hash)
+	if err != nil {
+		return err
+	}
+	if j == nil {
+		j = &keepJob{hash: hash, cur: k.newCopy(hash, location), held: true}
+		k.save(j)
+		k.mu.Lock()
+		k.jobs[hash] = j
+		k.order = append(k.order, hash)
+		k.mu.Unlock()
+		k.release(j)
+		return nil
+	}
+	defer k.release(j)
+
+	j.mu.Lock()
+	cur, old, finished := j.cur, j.old, !j.finished.IsZero()
+	j.mu.Unlock()
+	switch {
+	case cur.location == location && finished:
+		if !k.forgetMissing(cur) {
+			return nil
+		}
+	case cur.location == location: // tried again
+	case finished, old == nil && k.trim(j):
+		old, cur = cur, k.newCopy(hash, location)
+	default:
+		k.discard(j)
+		cur = k.newCopy(hash, location)
+		if old != nil && old.location == location {
+			cur, old = old, nil
+		}
+	}
+	j.mu.Lock()
+	j.cur, j.old, j.problem, j.finished = cur, old, "", time.Time{}
+	j.mu.Unlock()
+	k.save(j)
+	return nil
+}
+
+// trim takes a job's copy back to the files it was once finished with, if it was.
+func (k *keeper) trim(j *keepJob) bool {
+	d := j.copy()
+	was, err := d.trim()
+	if err != nil {
+		k.s.log.Warn().Err(err).Str(dlog.KeyHash, j.hash).Msg("removing the unfinished files of a copy")
+	}
+	if was && d.planned() != nil {
+		d.forgetUnheld()
+	}
+	return was
+}
+
+// discard removes the copy a job is making.
+func (k *keeper) discard(j *keepJob) {
+	d := j.copy()
+	k.cache.dropKept(func(p keptPiece) bool { c, ok := p.(copyPiece); return ok && c.d == d })
+	if err := d.remove(true); err != nil {
+		k.s.log.Warn().Err(err).Str(dlog.KeyHash, j.hash).Msg("removing an unfinished copy")
+	}
+}
+
+// drop forgets a job, leaving its files as they are.
+func (k *keeper) drop(j *keepJob) {
+	k.mu.Lock()
+	delete(k.jobs, j.hash)
+	k.order = slices.DeleteFunc(k.order, func(h string) bool { return h == j.hash })
+	k.mu.Unlock()
+	k.cache.dropKept(func(p keptPiece) bool { c, ok := p.(copyPiece); return ok && c.d.hash == j.hash })
+	if err := os.RemoveAll(filepath.Join(k.opts.Edges, j.hash)); err != nil {
+		k.s.log.Warn().Err(err).Str(dlog.KeyHash, j.hash).Msg("removing a copy's edge pieces")
+	}
+	k.saving.Lock()
+	defer k.saving.Unlock()
+	if k.closed {
+		return
+	}
+	if err := k.s.db.ForgetKeep(j.hash); err != nil {
+		k.s.log.Warn().Err(err).Str(dlog.KeyHash, j.hash).Msg("forgetting a copy")
+	}
+}
+
+// forgetMissing has a finished copy's files that are no longer there written again, and reports
+// whether there are any. One changed since is left, as it may be someone's.
+func (k *keeper) forgetMissing(d *diskCopy) bool {
+	root, err := d.open(d.location)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	missing := false
+	for _, i := range d.numbers() {
+		f, _ := d.file(i)
+		if _, err := root.Lstat(local(f.Path)); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		missing = true
+		d.setFile(i, copyFile{Path: f.Path})
+		if p := d.planned(); p != nil {
+			d.forgetPieces(i)
+		}
+	}
+	return missing
+}
+
+func (d *diskCopy) forgetPieces(file int) {
+	begin, end := d.planned().pieces(file)
+	for i := begin; i < end; i++ {
+		d.setHas(i, false)
+	}
+}
+
+// forgetUnheld forgets the pieces that no file of the copy holds any longer.
+func (d *diskCopy) forgetUnheld() {
+	for i := range d.planned().hashes {
+		if !d.holds(i) {
+			d.setHas(i, false)
+		}
+	}
+}
+
+// torrentRemoved forgets a torrent that's gone, with the files written for it when deleteFiles is
+// set. Without, those that are finished stay.
+func (k *keeper) torrentRemoved(hash string, deleteFiles bool) {
+	k.ops.Lock()
+	defer k.ops.Unlock()
+	j, err := k.hold(hash)
+	if err != nil {
+		k.s.log.Error().Err(err).Str(dlog.KeyHash, hash).Msg("a removed torrent's unfinished files stay on the disk")
+		return
+	}
+	if j == nil {
+		return
+	}
+	k.drop(j)
+	j.mu.Lock()
+	copies := []*diskCopy{j.cur, j.old}
+	j.mu.Unlock()
+	for _, d := range copies {
+		if d == nil {
+			continue
+		}
+		if err := d.remove(deleteFiles); err != nil {
+			k.s.log.Warn().Err(err).Str(dlog.KeyHash, hash).Str("location", d.location).Msg("removing a torrent's files from the disk")
+		}
+	}
+}
+
+// filesChosen goes on with a finished copy when a file it hasn't got was chosen since, and starts
+// an unfinished one again with the files now chosen.
+func (k *keeper) filesChosen(hash string) {
+	k.ops.Lock()
+	defer k.ops.Unlock()
+	j, err := k.hold(hash)
+	if err != nil || j == nil {
+		return
+	}
+	defer k.release(j)
+	wanted, err := k.wanted(hash)
+	if err != nil {
+		return
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, i := range wanted {
+		p := j.cur.planned()
+		if _, ok := j.cur.file(i); !ok && p != nil && i < len(p.files) && !p.files[i].pad {
+			j.finished = time.Time{}
+		}
+	}
+}
+
+// wanted are the numbers of the torrent's files that weren't left out (torrents/filePrio).
+func (k *keeper) wanted(hash string) ([]int, error) {
+	files, err := k.s.Files(hash)
+	if err != nil {
+		return nil, err
+	}
+	var out []int
+	for i, f := range files {
+		if f.Listed {
+			out = append(out, i)
+		}
+	}
+	return out, nil
+}
+
+func (k *keeper) save(j *keepJob) {
+	j.mu.Lock()
+	r := keepRecord{Copy: j.cur.record(), Finished: j.finished}
+	if j.old != nil {
+		r.Old = j.old.record()
+	}
+	j.mu.Unlock()
+	b, err := json.Marshal(r)
+	if err == nil {
+		k.saving.Lock()
+		defer k.saving.Unlock()
+		if k.closed {
+			return
+		}
+		err = k.s.db.SaveKeep(j.hash, b)
+	}
+	if err != nil {
+		k.s.log.Error().Err(err).Str(dlog.KeyHash, j.hash).Msg("saving how far a copy has got")
+	}
+}
+
+func (k *keeper) fail(j *keepJob, err error) {
+	j.setProblem(shortProblem(err))
+	k.s.log.Error().Err(err).Str(dlog.KeyHash, j.hash).Str("location", j.copy().location).
+		Msg("saving a torrent to disk stopped: " + shortProblem(err))
+}
+
+// next is the first job that can go on, after those that had their turn.
+func (k *keeper) next() (*keepJob, dfs.Torrent) {
+	k.mu.Lock()
+	jobs := make([]*keepJob, 0, len(k.order))
+	for _, h := range k.order {
+		jobs = append(jobs, k.jobs[h])
+	}
+	k.mu.Unlock()
+	here := k.s.s.GetAllTorrents()
+	for _, j := range jobs {
+		t := here[j.hash]
+		if t == nil || t.Info() == nil {
+			continue
+		}
+		if j.copy().planned() == nil && j.runnable(true) {
+			k.plan(j, t.Info())
+		}
+		if j.runnable(false) {
+			return j, t
+		}
+	}
+	return nil, nil
+}
+
+// runnable reports whether a job can go on. With layout, a finished one counts too, which still
+// needs its layout for the mount to read from it.
+func (j *keepJob) runnable(layout bool) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return !j.held && j.problem == "" && (layout || j.finished.IsZero())
+}
+
+// othersWait reports whether a job other than j could go on.
+func (k *keeper) othersWait(j *keepJob) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, o := range k.jobs {
+		if o != j && o.runnable(false) {
+			return true
+		}
+	}
+	return false
+}
+
+func (k *keeper) work() {
+	defer close(k.done)
+	k.checkFinished()
+	for k.ctx.Err() == nil {
+		j, t := k.next()
+		if j == nil {
+			select {
+			case <-k.ctx.Done():
+			case <-k.wake:
+			case <-time.After(2 * time.Second): // a torrent may have loaded, or got its metadata
+			}
+			continue
+		}
+		ctx, cancel := context.WithCancel(k.ctx)
+		stopped := make(chan struct{})
+		k.mu.Lock()
+		// held since it was picked
+		start := j.runnable(false) && k.jobs[j.hash] == j && j.copy().planned() != nil
+		if start {
+			k.current, k.stop, k.stopped = j, cancel, stopped
+		}
+		k.mu.Unlock()
+		if start {
+			if err := k.run(ctx, j, t); err != nil && ctx.Err() == nil && !errors.Is(err, errKeepTurn) {
+				k.fail(j, err)
+			}
+		}
+		k.mu.Lock()
+		k.current = nil
+		// the others go first next time
+		if i := slices.Index(k.order, j.hash); i >= 0 {
+			k.order = append(slices.Delete(k.order, i, i+1), j.hash)
+		}
+		k.mu.Unlock()
+		cancel()
+		close(stopped)
+	}
+}
+
+// checkFinished finds the finished copies' files that were moved, removed or changed while
+// distribyted wasn't running, so that the mount doesn't count on them.
+func (k *keeper) checkFinished() {
+	k.mu.Lock()
+	jobs := make([]*keepJob, 0, len(k.jobs))
+	for _, j := range k.jobs {
+		jobs = append(jobs, j)
+	}
+	k.mu.Unlock()
+	for _, j := range jobs {
+		j.mu.Lock()
+		copies := []*diskCopy{j.cur, j.old}
+		j.mu.Unlock()
+		for _, d := range copies {
+			if d == nil || d.planned() == nil {
+				continue
+			}
+			root, err := d.open(d.location)
+			for _, i := range d.numbers() {
+				if f, _ := d.file(i); f.Stage != stageDone {
+					continue
+				}
+				if err == nil {
+					if f, ferr := d.openFile(root, i); ferr == nil {
+						_ = f.Close()
+						continue
+					}
+				}
+				begin, end := d.planned().pieces(i)
+				for p := begin; p < end; p++ {
+					copyPiece{d, p}.Distrust()
+				}
+			}
+			if err == nil {
+				_ = root.Close()
+			}
+		}
+	}
+}
+
+// StopKeeping stops saving torrents, to go on at the next start. It must come before the
+// database closes.
+func (s *Service) StopKeeping() {
+	k := s.keeper
+	if k == nil {
+		return
+	}
+	k.cancel()
+	select {
+	case <-k.done:
+	case <-time.After(10 * time.Second):
+		s.log.Warn().Msg("the disk torrents are saved to isn't answering; stopping without it")
+	}
+	k.saving.Lock()
+	defer k.saving.Unlock()
+	k.closed = true
+}

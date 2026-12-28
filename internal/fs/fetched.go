@@ -24,6 +24,8 @@ const (
 	ReasonNextEpisode
 	// ReasonButton is a preparation asked for in the web interface.
 	ReasonButton
+	// ReasonKeep is a copy of the torrent being written to disk (torrents/setLocation).
+	ReasonKeep
 	numReasons
 )
 
@@ -35,13 +37,15 @@ func (r Reason) String() string {
 		return "Next episode"
 	case ReasonButton:
 		return "Prepared by hand"
+	case ReasonKeep:
+		return "Kept on disk"
 	}
 	return "Read"
 }
 
 // Reasons lists every Reason, in the order the web interface shows them.
 func Reasons() []Reason {
-	return []Reason{ReasonRead, ReasonLink, ReasonNextEpisode, ReasonButton}
+	return []Reason{ReasonRead, ReasonLink, ReasonNextEpisode, ReasonButton, ReasonKeep}
 }
 
 const (
@@ -78,10 +82,10 @@ var fetches = struct {
 	now:    time.Now,
 }
 
-// wantPieces tags the torrent's pieces with why they were asked for: only pieces not in the
+// WantPieces tags the torrent's pieces with why they were asked for: only pieces not in the
 // cache, so a tag is gone once its piece downloads. A piece already tagged keeps its first
 // reason.
-func wantPieces(hash string, pieces []int, r Reason) {
+func WantPieces(hash string, pieces []int, r Reason) {
 	fetches.Lock()
 	defer fetches.Unlock()
 	for _, i := range pieces {
@@ -92,8 +96,8 @@ func wantPieces(hash string, pieces []int, r Reason) {
 	}
 }
 
-// unwantPieces drops the tags of the torrent's pieces [begin, end): they're no longer asked for.
-func unwantPieces(hash string, begin, end int) {
+// UnwantPieces drops the tags of the torrent's pieces [begin, end): they're no longer asked for.
+func UnwantPieces(hash string, begin, end int) {
 	fetches.Lock()
 	defer fetches.Unlock()
 	for i := begin; i < end; i++ {

@@ -137,3 +137,12 @@ func TestValidate_PreviousNames(t *testing.T) {
 		&Route{Name: "radarr", PreviousNames: []string{"a/b"}},
 	)), "previous_names")
 }
+
+func TestValidate_SaveFolders(t *testing.T) {
+	t.Parallel()
+
+	folder := t.TempDir()
+	require.NoError(t, Validate(AddDefaults(&Root{HTTPGlobal: &HTTPGlobal{DisableAuth: true}, Torrent: &TorrentGlobal{SaveFolders: []string{folder}}})))
+	err := Validate(AddDefaults(&Root{HTTPGlobal: &HTTPGlobal{DisableAuth: true}, Torrent: &TorrentGlobal{SaveFolders: []string{folder, "films"}}}))
+	require.ErrorContains(t, err, `torrent.save_folders: "films" isn't an absolute path`)
+}

@@ -71,6 +71,9 @@ type TorrentGlobal struct {
 	// player's do, so a library app reading a file's headers costs only the pieces it reads.
 	// Off by default.
 	ProbeReadahead bool `yaml:"probe_readahead,omitempty"`
+	// SaveFolders are the folders, and those under them, that torrents/setLocation may write a
+	// torrent's files to. With none, it's refused.
+	SaveFolders []string `yaml:"save_folders,omitempty"`
 }
 
 type WebDAVGlobal struct {

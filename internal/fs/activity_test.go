@@ -80,6 +80,21 @@ func TestActiveReads_ShowsAWaitingRead(t *testing.T) {
 	require.Zero(t, r.Waiting)
 }
 
+// Only what's read lately is being played, and with nothing known of its pieces, isn't short.
+func TestPlayback(t *testing.T) {
+	playing, hungry := Playback()
+	require.False(t, playing || hungry)
+	h := activityFile(t, &stubTorrentReader{data: make([]byte, 100)}).NewHandle()
+	_, err := h.ReadAt(make([]byte, 10), 0)
+	require.NoError(t, err)
+	playing, hungry = Playback()
+	require.True(t, playing)
+	require.False(t, hungry)
+	require.NoError(t, h.Close())
+	playing, _ = Playback()
+	require.False(t, playing)
+}
+
 // A handle closed before it reads isn't listed.
 func TestActiveReads_ClosedHandleIsNotListed(t *testing.T) {
 	f := activityFile(t, &stubTorrentReader{data: make([]byte, 10)})

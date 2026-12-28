@@ -19,8 +19,8 @@ func fetchedFor(r Reason) FetchCount {
 // A piece is counted under the reason it was asked for, and a piece nobody tagged as a read.
 func TestFetched_CountsByReason(t *testing.T) {
 	resetFetches(time.Now)
-	wantPieces("aa", []int{0, 1}, ReasonLink)
-	wantPieces("aa", []int{1, 2}, ReasonNextEpisode) // piece 1 keeps its first reason
+	WantPieces("aa", []int{0, 1}, ReasonLink)
+	WantPieces("aa", []int{1, 2}, ReasonNextEpisode) // piece 1 keeps its first reason
 
 	PieceDownloaded("aa", 0, 100)
 	PieceDownloaded("aa", 1, 100)
@@ -39,7 +39,7 @@ func TestFetched_CountsByReason(t *testing.T) {
 // counted as downloaded again.
 func TestFetched_TagIsSpentAndAgainCounted(t *testing.T) {
 	resetFetches(time.Now)
-	wantPieces("aa", []int{0}, ReasonLink)
+	WantPieces("aa", []int{0}, ReasonLink)
 	PieceDownloaded("aa", 0, 100)
 	PieceDownloaded("aa", 0, 100)
 
@@ -54,8 +54,8 @@ func TestFetched_TagIsSpentAndAgainCounted(t *testing.T) {
 // Cancelling a preparation drops its tags.
 func TestFetched_Unwant(t *testing.T) {
 	resetFetches(time.Now)
-	wantPieces("aa", []int{0, 1, 2}, ReasonButton)
-	unwantPieces("aa", 0, 2)
+	WantPieces("aa", []int{0, 1, 2}, ReasonButton)
+	UnwantPieces("aa", 0, 2)
 	PieceDownloaded("aa", 1, 10)
 	PieceDownloaded("aa", 2, 10)
 	require.Equal(t, int64(10), fetchedFor(ReasonRead).Total)

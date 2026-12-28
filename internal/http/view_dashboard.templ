@@ -23,6 +23,9 @@ templ dashboardStatsView(st dashboardStats) {
 					@needsYou(st)
 				}
 			</div>
+			if len(st.Saves) > 0 {
+				@saves(st)
+			}
 			@figures(st)
 			<div class="columns columns-side">
 				<section aria-labelledby="speed-title">
@@ -53,6 +56,40 @@ templ stateLine(s stateView) {
 			}
 		</p>
 	</div>
+}
+
+// saves is what's being saved to disk: a bar while it goes on, a mark once it's there, or the
+// one line that says why it stopped. The rest is on the torrent's page.
+templ saves(st dashboardStats) {
+	<section aria-label="Saving to disk">
+		<ul class="saves">
+			for _, s := range st.Saves {
+				<li class="save" id={ s.ID }>
+					<a class="save-name" href={ templ.SafeURL(s.Href) }>{ s.Title }</a>
+					@saveLabel(s)
+					if s.Level == "wait" {
+						@saveBar(s)
+					}
+				</li>
+			}
+		</ul>
+		if st.MoreSaves > 0 {
+			<p class="quiet">and { fmt.Sprint(st.MoreSaves) } more</p>
+		}
+	</section>
+}
+
+templ saveLabel(s saveView) {
+	<span class={ "save-label", "save-" + s.Level }>
+		if s.Icon() != "" {
+			@icon(s.Icon())
+		}
+		{ s.Label }
+	</span>
+}
+
+templ saveBar(s saveView) {
+	<div class="meter thin" role="progressbar" aria-label={ "Saving " + s.Title + " to disk" } aria-valuemin="0" aria-valuemax="100" aria-valuenow={ fmt.Sprint(s.Percent) }><span style={ s.Width() }></span></div>
 }
 
 // figures is how much there is, how full the cache is and how much moves through it, each

@@ -154,6 +154,25 @@ type testAppOption struct {
 	// protectPercent, with cacheCapacity, keeps that share of it for files' start pieces
 	// (protected_cache_percent)
 	protectPercent int64
+	// keep lets torrents be saved to disk (torrents/setLocation)
+	keep *dtorrent.KeepOptions
+}
+
+// NewTestAppKeep is NewTestAppCappedCache with torrents allowed to be saved to disk as keep says,
+// on dir, which it leaves on Close, so a second app on the same dir is the first restarted.
+// client, if not nil, gets the torrent client before the app loads any torrent it has saved.
+func NewTestAppKeep(dir string, capacity int64, keep dtorrent.KeepOptions, client func(*atorrent.Client)) (*TestApp, error) {
+	keep.Edges = filepath.Join(dir, "kept-edges")
+	app, err := newTestApp(dir, nil, false, true, true, false, nil, testAppOption{
+		torrent:       func(t *config.TorrentGlobal) { t.ReadTimeout = 30 },
+		cacheCapacity: capacity,
+		keep:          &keep,
+		client:        client,
+	})
+	if app != nil {
+		app.KeepTempDir = true
+	}
+	return app, err
 }
 
 // NewTestAppProtectedCache is NewTestAppCappedCache with percent of the capacity kept for
@@ -302,14 +321,11 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 		pieces = dtorrent.NewPieceCache(fc)
 		if capacity != 0 {
 			// as cmd/distribyted wires it
-			if protect > 0 {
-				pieces, err = dtorrent.OpenPieceCache(cf, filepath.Join(actualTempDir, "cache-protected"), protect)
-				if err != nil {
-					return nil, err
-				}
-				_ = pieces.Info()
-				fc = pieces.Main()
+			pieces, err = dtorrent.OpenPieceCache(cf, filepath.Join(actualTempDir, "cache-protected"), protect)
+			if err != nil {
+				return nil, err
 			}
+			fc = pieces.Main()
 			pieces.SetCapacity(capacity)
 			partial, err := dtorrent.NewFileCache(filepath.Join(actualTempDir, "cache-partial"))
 			if err != nil {
@@ -409,6 +425,13 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 		tm,
 	)
 
+	for _, o := range opts {
+		if o.keep != nil {
+			if err := ts.KeepCopies(pieces, *o.keep); err != nil {
+				return nil, err
+			}
+		}
+	}
 	fss, _ := ts.Load()
 	cfs, _ := fs.NewContainerFs(fss)
 
@@ -538,6 +561,7 @@ func (a *TestApp) Close() {
 		_ = a.httpServer.Shutdown(context.Background())
 	}
 	// as main.go's shutdown does, before the client's connections go
+	a.Service.StopKeeping()
 	a.Service.RecordPeers()
 	a.Client.Close()
 	a.Timings.Close()

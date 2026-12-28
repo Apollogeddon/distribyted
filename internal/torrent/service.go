@@ -122,6 +122,8 @@ type Service struct {
 
 	loaders []loader.Loader
 	db      loader.LoaderAdder
+	// keeper saves torrents to disk, once KeepCopies was called
+	keeper *keeper
 
 	log                     zerolog.Logger
 	addTimeout, readTimeout int
@@ -622,6 +624,9 @@ func (s *Service) forgetUnloaded(loaded map[string]bool) {
 			s.log.Warn().Err(err).Str(dlog.KeyHash, h).Msg("forgetting which of the torrent's files aren't listed")
 		}
 		s.forgetAdded(h)
+		if s.keeper != nil {
+			s.keeper.torrentRemoved(h, false)
+		}
 	}
 }
 
@@ -858,6 +863,12 @@ func isClosed(t fs.Torrent) bool {
 // RemoveFromHash removes a torrent from a route and from the database, whether or not it has
 // loaded. One that's only in the configuration file or a watched folder can't be removed.
 func (s *Service) RemoveFromHash(r, h string) error {
+	return s.removeFromHash(r, h, false)
+}
+
+// removeFromHash is RemoveFromHash. When no route has the torrent any more, deleteFiles removes
+// the files that were saved to disk for it too.
+func (s *Service) removeFromHash(r, h string, deleteFiles bool) error {
 	if err := config.ValidateRouteName(r); err != nil {
 		return err
 	}
@@ -873,6 +884,9 @@ func (s *Service) RemoveFromHash(r, h string) error {
 	// re-enter this Service, which would deadlock if they were still held.
 	for _, f := range listeners {
 		f(h)
+	}
+	if s.keeper != nil && len(s.s.GetRoutesFromHash(h)) == 0 {
+		s.keeper.torrentRemoved(h, deleteFiles)
 	}
 	return nil
 }
@@ -959,6 +973,15 @@ func (s *Service) takeOut(r, h string) ([]func(string), error) {
 // RemoveFromHashOnly removes a torrent by its hash alone, from every route that it's in, stored in
 // or being added to. It fails with ErrTorrentNotFound when there's nothing of it to remove.
 func (s *Service) RemoveFromHashOnly(h string) error {
+	return s.removeEverywhere(h, false)
+}
+
+// RemoveWithFiles is RemoveFromHashOnly, and removes the files that were saved to disk for it.
+func (s *Service) RemoveWithFiles(h string) error {
+	return s.removeEverywhere(h, true)
+}
+
+func (s *Service) removeEverywhere(h string, deleteFiles bool) error {
 	routes, err := s.db.RoutesOf(h)
 	if err != nil {
 		return err
@@ -977,7 +1000,7 @@ func (s *Service) RemoveFromHashOnly(h string) error {
 	slices.Sort(routes)
 	var errs []error
 	for _, r := range slices.Compact(routes) {
-		errs = append(errs, s.RemoveFromHash(r, h))
+		errs = append(errs, s.removeFromHash(r, h, deleteFiles))
 	}
 	return errors.Join(errs...)
 }
@@ -995,6 +1018,7 @@ func (s *Service) Torrent(h string) (fs.Torrent, bool) {
 }
 
 func (s *Service) Close() {
+	s.StopKeeping()
 	s.cancel()
 	s.loadWg.Wait()
 	s.c.Close()

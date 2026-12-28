@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path/filepath"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -71,6 +72,9 @@ func validateNumbers(r *Root) error {
 		check(t.ProtectedCachePercent >= -1 && t.ProtectedCachePercent <= 90,
 			"torrent.protected_cache_percent %d: use 1 to 90, or -1 to turn it off", t.ProtectedCachePercent)
 		check(t.MaxConnsPerTorrent >= 0, "torrent.max_conns_per_torrent %d is negative", t.MaxConnsPerTorrent)
+		for _, f := range t.SaveFolders {
+			check(filepath.IsAbs(f), "torrent.save_folders: %q isn't an absolute path", f)
+		}
 		check(t.IP == "" || net.ParseIP(t.IP) != nil, "torrent.ip %q is not an IP address", t.IP)
 	}
 	if l := r.Log; l != nil {

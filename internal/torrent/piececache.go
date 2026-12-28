@@ -41,11 +41,27 @@ type PieceCache struct {
 	mu sync.RWMutex
 	// starts are the hex hashes of the pieces kept in the protected cache
 	starts map[string]struct{}
+	// aside are those that complete into partial, outside both caches, until they're written to
+	// a kept copy (piececopy.go)
+	aside   map[string]struct{}
+	partial *filecache.Cache
+	// kept are the pieces that can be read back from a kept copy
+	kept map[string][]keptPiece
+}
+
+// keptPiece is a piece written to a kept copy. Everything but ReadAt must return at once, as the
+// client asks with its lock held.
+type keptPiece interface {
+	ReadAt(b []byte, off int64) (int, error)
+	Size() int64
+	// Intact is false once the copy is known not to hold the piece any more.
+	Intact() bool
+	Distrust()
 }
 
 // NewPieceCache keeps every piece in main, unprotected.
 func NewPieceCache(main *filecache.Cache) *PieceCache {
-	return &PieceCache{main: main, starts: map[string]struct{}{}}
+	return &PieceCache{main: main, starts: map[string]struct{}{}, aside: map[string]struct{}{}, kept: map[string][]keptPiece{}}
 }
 
 // OpenPieceCache opens the main cache at mainRoot and, when percent is above 0, the protected
@@ -61,7 +77,8 @@ func OpenPieceCache(mainRoot, protectedRoot string, percent int64) (*PieceCache,
 	if err != nil {
 		return nil, err
 	}
-	c := &PieceCache{main: main, mainRoot: mainRoot, protectedRoot: protectedRoot, starts: map[string]struct{}{}}
+	c := NewPieceCache(main)
+	c.mainRoot, c.protectedRoot = mainRoot, protectedRoot
 	if percent > 0 {
 		c.protected, err = NewFileCache(protectedRoot)
 		if err != nil {
@@ -190,6 +207,9 @@ func forget(fc *filecache.Cache, p string) error {
 
 // capacity is what the client is told the cache holds.
 func (c *PieceCache) capacity() (int64, bool) {
+	if c == nil {
+		return 0, false
+	}
 	if i := c.Info(); i.Capacity >= 0 {
 		return i.Capacity, true
 	}
@@ -285,8 +305,8 @@ func (p routedProvider) NewInstance(loc string) (resource.Instance, error) {
 	if loc == partialDir || len(loc) > len(partialDir) && loc[:len(partialDir)+1] == partialDir+"/" {
 		return p.partial.NewInstance(loc)
 	}
-	if p.protected != nil && path.Dir(loc) == completedDir && p.c.isStart(path.Base(loc)) {
-		return p.protected.NewInstance(filepath.FromSlash(loc))
+	if path.Dir(loc) == completedDir {
+		return completePiece{p: p, hash: path.Base(loc), loc: loc}, nil
 	}
 	return p.main.NewInstance(filepath.FromSlash(loc))
 }

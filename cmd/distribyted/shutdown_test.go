@@ -17,11 +17,12 @@ func TestShutdownClosesTheStoresAfterTheClient(t *testing.T) {
 	shutdownPlan{
 		unmount:      step("unmount"),
 		closeServers: step("servers"),
+		stopKeeping:  step("copies"),
 		recordPeers:  step("peers"),
 		closeClient:  step("client"),
 		// a store that fails to close doesn't stop the others closing
 		stores: []namedCloser{store("items", errors.New("boom")), store("magnets", nil), store("piece completion", nil)},
 	}.run()
 
-	require.Equal(t, []string{"unmount", "servers", "peers", "client", "items", "magnets", "piece completion"}, order)
+	require.Equal(t, []string{"unmount", "servers", "copies", "peers", "client", "items", "magnets", "piece completion"}, order)
 }
