@@ -471,9 +471,26 @@ func (s *Service) giveUp(p *pendingAdd, t fs.Torrent) {
 		fs.DropWhenIdle(hash, t.Drop)
 	}
 	s.adds.Unlock()
-	if !wanted && s.keeper != nil {
-		s.keeper.torrentRemoved(hash, removeUnfinished)
+	s.unsave(p.route, hash, removeUnfinished)
+}
+
+// unsave ends saving a torrent for a route it's no longer in, and forgets it once nothing else
+// wants it saved, with the files that which says.
+func (s *Service) unsave(route, hash string, which removal) {
+	if s.keeper == nil {
+		return
 	}
+	s.keeper.routeLeft(hash, route, func() []string {
+		s.adds.Lock()
+		defer s.adds.Unlock()
+		in := s.s.GetRoutesFromHash(hash)
+		for _, p := range s.adding[hash] {
+			if !p.isRemoved() {
+				in = append(in, p.route)
+			}
+		}
+		return in
+	}, which)
 }
 
 // Loading is how the torrents Load started adding are doing.
@@ -892,7 +909,6 @@ func (s *Service) removeFromHash(r, h string, files removal) error {
 	}
 	s.log.Info().Str(dlog.KeyRoute, r).Str(dlog.KeyHash, h).Msg("removing torrent")
 
-	saved := s.savedFor(r, h)
 	listeners, err := s.takeOut(r, h)
 	if err != nil {
 		return err
@@ -904,10 +920,7 @@ func (s *Service) removeFromHash(r, h string, files removal) error {
 	for _, f := range listeners {
 		f(h)
 	}
-	left := s.s.GetRoutesFromHash(h)
-	if s.keeper != nil && (len(left) == 0 || saved && len(s.saveRoutes(left)) == 0) {
-		s.keeper.torrentRemoved(h, files)
-	}
+	s.unsave(r, h, files)
 	return nil
 }
 
@@ -995,22 +1008,28 @@ func (s *Service) takeOut(r, h string) ([]func(string), error) {
 // a route that saves it and in another that streams it leaves only the first, as an app that has
 // taken its files from there removes it.
 func (s *Service) RemoveFromHashOnly(h string) error {
-	return s.removeEverywhere(h, removeUnfinished)
+	return s.removeEverywhere(h, "", removeUnfinished)
 }
 
-// RemoveWithFiles is RemoveFromHashOnly, and removes the files that were saved to disk for it.
-func (s *Service) RemoveWithFiles(h string) error {
-	return s.removeEverywhere(h, removeAll)
+// RemoveFor is RemoveFromHashOnly for a client that has its torrents in route, or "" if that isn't
+// known. In several routes that save it, it leaves only that one, as the others' apps may not have
+// taken its files yet. With files, those saved to disk go too, once no other route wants them.
+func (s *Service) RemoveFor(route, h string, files bool) error {
+	which := removeUnfinished
+	if files {
+		which = removeAll
+	}
+	return s.removeEverywhere(h, route, which)
 }
 
 // RemoveUnlinked is RemoveFromHashOnly for a torrent whose last link in the mount was deleted. A file
 // saved to disk that was hard linked elsewhere, as Radarr and Sonarr do, goes too: that link is the
 // one to keep, and with this one left, deleting it wouldn't free any space.
 func (s *Service) RemoveUnlinked(h string) error {
-	return s.removeEverywhere(h, removeLinked)
+	return s.removeEverywhere(h, "", removeLinked)
 }
 
-func (s *Service) removeEverywhere(h string, files removal) error {
+func (s *Service) removeEverywhere(h, asking string, files removal) error {
 	routes, err := s.db.RoutesOf(h)
 	if err != nil {
 		return err
@@ -1032,6 +1051,8 @@ func (s *Service) removeEverywhere(h string, files removal) error {
 	case files == removeLinked:
 		// only the stream was deleted
 		routes = slices.DeleteFunc(routes, func(r string) bool { return slices.Contains(saves, r) })
+	case slices.Contains(saves, asking):
+		routes = []string{asking}
 	default:
 		routes = saves
 	}

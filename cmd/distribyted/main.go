@@ -501,6 +501,12 @@ func keepOptions(conf *config.Root, fusePath string) torrent.KeepOptions {
 		Folders: conf.Torrent.SaveFolders,
 		Routes:  config.SaveFolders(conf.Routes),
 		Edges:   filepath.Join(conf.Torrent.MetadataFolder, "kept-edges"),
+		Renamed: map[string]string{},
+	}
+	for _, r := range conf.Routes {
+		for _, prev := range r.PreviousNames {
+			o.Renamed[prev] = r.Name
+		}
 	}
 	for _, f := range []string{fusePath, conf.Torrent.MetadataFolder} {
 		if abs, err := filepath.Abs(f); err == nil {

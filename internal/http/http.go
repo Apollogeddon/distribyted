@@ -170,6 +170,7 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 	}
 
 	cs := newCategoryStore()
+	who := newAskers()
 
 	qbitPublic := r.Group("/api/v2")
 	{
@@ -188,7 +189,7 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		qbit.Any("/transfer/info", qBitTransferInfoHandler(ss))
 		qbit.Any("/transfer/speedLimitsMode", qBitTransferSpeedLimitsModeHandler)
 		qbit.POST("/transfer/toggleSpeedLimitsMode", qBitTorrentsMockHandler)
-		qbit.Any("/torrents/info", qBitTorrentsInfoHandler(ss, s, fusePath, config.SaveFolders(conf.Routes)))
+		qbit.Any("/torrents/info", qBitTorrentsInfoHandler(ss, s, who, fusePath))
 		qbit.Any("/torrents/properties", qBitTorrentsPropertiesHandler(ss, s, conf, fusePath))
 		qbit.Any("/torrents/files", qBitTorrentsFilesHandler(s))
 		qbit.POST("/torrents/filePrio", qBitTorrentsFilePrioHandler(s))
@@ -202,7 +203,7 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		qbit.Any("/sync/maindata", qBitSyncMaindataHandler(ss, s, cs, conf.Routes, fusePath))
 		qbit.POST("/torrents/add", qBitTorrentsAddHandler(s))
 		qbit.POST("/torrents/setLocation", qBitTorrentsSetLocationHandler(ss, s, fusePath))
-		qbit.POST("/torrents/delete", qBitTorrentsDeleteHandler(s))
+		qbit.POST("/torrents/delete", qBitTorrentsDeleteHandler(s, who))
 	}
 
 	r.NoRoute(notFoundHandler(ac, st))

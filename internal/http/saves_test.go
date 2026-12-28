@@ -22,7 +22,7 @@ func TestQBitTorrent_SavedToDisk(t *testing.T) {
 	ts := &dtorrent.TorrentStats{Hash: hash, Added: time.Unix(1000, 0)}
 	show := func(k dtorrent.Kept) qBitTorrent {
 		k.Hash = hash
-		return newQBitTorrent(tor, ts, "films", "/mnt", nil, map[string]dtorrent.Kept{hash: k})
+		return newQBitTorrent(tor, ts, "films", "/mnt", map[string]dtorrent.Kept{hash: k})
 	}
 	saved := filepath.Join("/disk", "Film.1")
 
@@ -52,7 +52,7 @@ func TestQBitTorrent_SavedToDisk(t *testing.T) {
 
 	// one that isn't known yet has nothing to move
 	bare := &mockTorrent{hash: tor.hash, name: "Film.1"}
-	q = newQBitTorrent(bare, ts, "films", "/mnt", nil, map[string]dtorrent.Kept{hash: {Location: "/disk"}})
+	q = newQBitTorrent(bare, ts, "films", "/mnt", map[string]dtorrent.Kept{hash: {Location: "/disk"}})
 	require.Equal(t, "metaDL", q.State)
 
 	for state, filters := range map[string][]string{
@@ -69,16 +69,15 @@ func TestQBitTorrent_OfARouteThatSaves(t *testing.T) {
 	tor := sizedTorrent(1, 0)
 	hash := tor.hash.HexString()
 	folder := filepath.Join("/disk", "films")
-	folders := map[string]string{"films": folder}
 	ts := &dtorrent.TorrentStats{Hash: hash, Added: time.Unix(1000, 0)}
 	show := func(peers int, k *dtorrent.Kept) qBitTorrent {
 		ts.Peers = peers
 		keeps := map[string]dtorrent.Kept{}
 		if k != nil {
-			k.Hash, k.Location = hash, folder
+			k.Hash, k.Location, k.Routes = hash, folder, []string{"films"}
 			keeps[hash] = *k
 		}
-		return newQBitTorrent(tor, ts, "films", "/mnt", folders, keeps)
+		return newQBitTorrent(tor, ts, "films", "/mnt", keeps)
 	}
 	for state, tc := range map[string]struct {
 		peers   int
@@ -104,7 +103,12 @@ func TestQBitTorrent_OfARouteThatSaves(t *testing.T) {
 		}
 	}
 
-	q := show(1, nil)
+	// another app has it too, or someone wants it there for good: it isn't to be moved or removed
+	q := show(1, &dtorrent.Kept{Size: 1000, Done: 1000, State: dtorrent.KeepDone, Shared: true})
+	require.Equal(t, "pausedUP", q.State)
+	require.InDelta(t, -2, q.RatioLimit, 0)
+
+	q = show(1, nil)
 	require.Equal(t, "uploading", q.State, "one that streamed before the route saved")
 	require.Equal(t, "/mnt/films/Film.1", q.ContentPath)
 }
@@ -133,7 +137,7 @@ func TestQBitTorrentDelete_WithFiles(t *testing.T) {
 		removeWithFilesFunc:    func(h string) error { gone = append(gone, h); return nil },
 	}
 	r := gin.New()
-	r.POST("/delete", qBitTorrentsDeleteHandler(s))
+	r.POST("/delete", qBitTorrentsDeleteHandler(s, newAskers()))
 	for _, form := range []url.Values{
 		{"hashes": {"aa"}}, {"hashes": {"bb"}, "deleteFiles": {"false"}}, {"hashes": {"cc|dd"}, "deleteFiles": {"true"}},
 	} {
@@ -217,4 +221,37 @@ func TestTorrentPage_Save(t *testing.T) {
 	}
 	require.Equal(t, []string{hash}, svc.retried)
 	require.Equal(t, []string{hash}, svc.stopped)
+}
+
+// A torrent in the categories of two apps is removed only from that of the one that says so.
+func TestQBitTorrentDelete_SaysWhoseItIs(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	s := &mockTorrentService{removeFromHashOnlyFunc: func(string) error { return nil }}
+	who := newAskers()
+	r := gin.New()
+	r.GET("/info", qBitTorrentsInfoHandler(dtorrent.NewStats(), s, who, "/mnt"))
+	r.POST("/delete", qBitTorrentsDeleteHandler(s, who))
+	send := func(req *http.Request, app, sid string) {
+		req.Header.Set("User-Agent", app)
+		if sid != "" {
+			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+	}
+	list := func(app, sid, query string) {
+		send(httptest.NewRequest(http.MethodGet, "/info"+query, http.NoBody), app, sid)
+	}
+	list("Radarr", "a", "?category=films")
+	list("Radarr", "b", "?category=films-4k")
+	list("Sonarr", "", "?category=shows")
+	list("Radarr", "a", "?category=films")
+	list("Radarr", "a", "")
+	list("ui", "", "?category=films")
+	list("ui", "", "?category=shows")
+	for _, by := range [][2]string{{"Radarr", "a"}, {"Radarr", "b"}, {"Sonarr", ""}, {"ui", ""}, {"new", ""}} {
+		send(postForm("/delete", url.Values{"hashes": {"aa"}}), by[0], by[1])
+	}
+	require.Equal(t, []string{"films", "films-4k", "shows", "", ""}, s.removedFor)
 }

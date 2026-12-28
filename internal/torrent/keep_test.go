@@ -4,6 +4,8 @@ import (
 	"crypto/sha1"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/anacrolix/torrent/metainfo"
@@ -206,4 +208,27 @@ func TestService_ForgetsTheCopiesOfTorrentsNoLongerLoaded(t *testing.T) {
 	s.keeper.torrentRemoved(hash, removeUnfinished)
 	require.Empty(t, s.Keeps())
 	require.NotContains(t, db.Kept, hash)
+}
+
+// Records of a version that didn't keep who a copy is for go by its folder, and those of a renamed
+// route by its new name.
+func TestService_KnowsWhoACopyIsFor(t *testing.T) {
+	hash := func(c string) string { return strings.Repeat(c, 40) }
+	folder := t.TempDir()
+	db := &MockLoaderAdder{Kept: map[string][]byte{
+		hash("a"): []byte(`{"copy":{"location":` + strconv.Quote(folder) + `},"finished":"2026-01-02T03:04:05Z"}`),
+		hash("b"): []byte(`{"copy":{"location":"/elsewhere"},"owners":["old"]}`),
+		hash("c"): []byte(`{"copy":{"location":` + strconv.Quote(folder) + `},"owners":[""]}`),
+	}}
+	s := NewService(nil, db, NewStats(), nil, 1, 1, false, false, NewTimings())
+	t.Cleanup(s.cancel)
+	require.NoError(t, s.KeepCopies(nil, KeepOptions{
+		Edges: t.TempDir(), Routes: map[string]string{"films": folder}, Renamed: map[string]string{"old": "films"},
+	}))
+	t.Cleanup(s.StopKeeping)
+	require.True(t, s.savedFor("films", hash("a")))
+	require.True(t, s.savedFor("films", hash("b")))
+	require.False(t, s.savedFor("films", hash("c")), "it's only in the same folder")
+	require.False(t, s.savedFor("streams", hash("a")))
+	require.Equal(t, KeepDone, s.Keeps()[hash("a")].State)
 }

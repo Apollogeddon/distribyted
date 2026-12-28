@@ -140,6 +140,8 @@ Add it to Radarr or Sonarr as a second qBittorrent client with this category, an
 - **It never streams instead.** While the folder is missing or can't be written to, adding a torrent fails.
 - **Only what's added from then on is saved.** Torrents already in the route go on streaming, and a file that was moved into a library isn't downloaded again at the next start.
 - **The same torrent can also be in a route that streams.** Deleting it through the API then removes only the download, and deleting the stream from the mount leaves the download.
+- **Several routes can share one folder,** and `setLocation` can save there too. Files stay until nothing wants them any longer: a torrent in two such routes is deleted only from the one whose category the app lists, and one that was also saved with `setLocation` stays saved. Meanwhile its seeding limit isn't reached, so Radarr and Sonarr link or copy its files instead of moving them, and leave the torrent to you.
+- **A torrent that's saved somewhere else already** isn't moved or downloaded again. It shows up as finished, with `save_path` where it is, so the app needs to be able to read that folder.
 - **To stop one,** delete the torrent.
 
 ## Health Checks (Docker, Kubernetes)

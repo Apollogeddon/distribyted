@@ -1,6 +1,7 @@
 package torrent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -62,6 +63,11 @@ type Kept struct {
 	Waiting bool
 	// ByRoute is one saved because its route saves every torrent added to it.
 	ByRoute bool
+	// Routes are those routes.
+	Routes []string
+	// Shared is one whose files are wanted by more than a single route that saves, so none of them
+	// may take the files away.
+	Shared bool
 	// Size and Done are the bytes of the files being saved, and of those written.
 	Size, Done int64
 	// Files is how many bytes are written of each file being saved, by its number.
@@ -77,6 +83,8 @@ type KeepOptions struct {
 	Never []string
 	// Routes are the folders that routes save every torrent added to them to, by route.
 	Routes map[string]string
+	// Renamed are the routes that had another name before, by that name.
+	Renamed map[string]string
 	// Edges is where whole pieces go that files left out share with those saved.
 	Edges string
 	// Free stands in for asking the system how much of the disk is free, in tests.
@@ -133,7 +141,13 @@ type keepJob struct {
 	noRoom   bool // stopped for want of space, so it can go on once there is some
 	finished time.Time
 	held     bool // being changed, so it mustn't start
+	// owners are the routes it's saved for, and keptByHand for SetLocation. It's nil for one saved
+	// before they were recorded, which its folder has to tell.
+	owners []string
 }
+
+// keptByHand is the owner of what someone saved for good, whichever routes it's in.
+const keptByHand = ""
 
 func (j *keepJob) copy() *diskCopy {
 	j.mu.Lock()
@@ -145,6 +159,7 @@ type keepRecord struct {
 	Copy     *diskCopyRecord `json:"copy"`
 	Old      *diskCopyRecord `json:"old,omitempty"`
 	Finished time.Time       `json:"finished,omitzero"`
+	Owners   []string        `json:"owners"` // null when they aren't known, as in older records
 }
 
 // KeepCopies lets torrents be saved to disk (SetLocation), and goes on with those that were being
@@ -173,7 +188,10 @@ func (s *Service) KeepCopies(cache *PieceCache, opts KeepOptions) error {
 			s.log.Error().Err(err).Str(dlog.KeyHash, hash).Msg("a torrent's saved copy can't be made sense of")
 			continue
 		}
-		j := &keepJob{hash: hash, cur: k.restore(hash, r.Copy), finished: r.Finished}
+		j := &keepJob{hash: hash, cur: k.restore(hash, r.Copy), finished: r.Finished, owners: r.Owners}
+		for i, o := range j.owners {
+			j.owners[i] = cmp.Or(opts.Renamed[o], o)
+		}
 		if r.Old != nil {
 			j.old = k.restore(hash, r.Old)
 		}
@@ -325,7 +343,7 @@ func (s *Service) SetLocation(hashes []string, location string) error {
 	var errs []error
 	for _, h := range hashes {
 		if here[h] != nil {
-			errs = append(errs, k.keep(h, location))
+			errs = append(errs, k.keep(h, location, keptByHand))
 		}
 	}
 	return errors.Join(errs...)
@@ -356,12 +374,13 @@ func (s *Service) checkSaves(route string) error {
 
 // saveInRoute has a torrent that's being added to a route saved to disk, if that's what the route
 // does. It's never called for those a start loads: those that streamed go on streaming, and files
-// that an app has moved away stay away.
+// that an app has moved away stay away. One that's saved already is shared, wherever it is: moving
+// it would take it from where someone wants it.
 func (s *Service) saveInRoute(route, hash string) error {
 	if len(s.saveRoutes([]string{route})) == 0 {
 		return nil
 	}
-	return s.keeper.keep(hash, s.keeper.opts.Routes[route])
+	return s.keeper.keep(hash, s.keeper.opts.Routes[route], route)
 }
 
 // savedByRoute reports whether a torrent is saved by a route it's in.
@@ -369,7 +388,7 @@ func (s *Service) savedByRoute(hash string) bool {
 	return slices.ContainsFunc(s.s.GetRoutesFromHash(hash), func(r string) bool { return s.savedFor(r, hash) })
 }
 
-// savedFor reports whether a torrent is being saved, or was, to a route's folder.
+// savedFor reports whether a torrent is being saved, or was, for a route.
 func (s *Service) savedFor(route, hash string) bool {
 	if len(s.saveRoutes([]string{route})) == 0 {
 		return false
@@ -378,7 +397,17 @@ func (s *Service) savedFor(route, hash string) bool {
 	k.mu.Lock()
 	j := k.jobs[hash]
 	k.mu.Unlock()
-	return j != nil && j.copy().location == k.opts.Routes[route]
+	return j != nil && k.owns(j, route)
+}
+
+// owns reports whether a job saves its torrent for a route.
+func (k *keeper) owns(j *keepJob, route string) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.owners == nil {
+		return j.cur.location == k.opts.Routes[route]
+	}
+	return slices.Contains(j.owners, route)
 }
 
 // RetryKeep goes on saving a torrent that stopped.
@@ -458,10 +487,18 @@ func (s *Service) Keeps() map[string]Kept {
 	for _, j := range jobs {
 		v := j.kept()
 		v.Waiting = v.State == KeepSaving && !running[j]
-		v.ByRoute = s.savedByRoute(j.hash)
+		v.Routes = slices.DeleteFunc(s.s.GetRoutesFromHash(j.hash), func(r string) bool { return !s.savedFor(r, j.hash) })
+		v.ByRoute = len(v.Routes) > 0
+		v.Shared = len(v.Routes) > 1 || j.byHand()
 		out[j.hash] = v
 	}
 	return out
+}
+
+func (j *keepJob) byHand() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return slices.Contains(j.owners, keptByHand)
 }
 
 func (j *keepJob) kept() Kept {
@@ -536,7 +573,9 @@ func (k *keeper) nudge() {
 	}
 }
 
-func (k *keeper) keep(hash, location string) error {
+// keep saves a torrent to location for owner. One that's saved already only moves there for someone
+// who asked for that, not for a route.
+func (k *keeper) keep(hash, location, owner string) error {
 	k.ops.Lock()
 	defer k.ops.Unlock()
 	j, err := k.hold(hash)
@@ -544,7 +583,7 @@ func (k *keeper) keep(hash, location string) error {
 		return err
 	}
 	if j == nil {
-		j = &keepJob{hash: hash, cur: k.newCopy(hash, location), held: true}
+		j = &keepJob{hash: hash, cur: k.newCopy(hash, location), held: true, owners: []string{owner}}
 		k.save(j)
 		k.mu.Lock()
 		k.jobs[hash] = j
@@ -555,12 +594,17 @@ func (k *keeper) keep(hash, location string) error {
 	}
 	defer k.release(j)
 
+	k.addOwner(j, owner)
 	j.mu.Lock()
 	cur, old, finished := j.cur, j.old, !j.finished.IsZero()
 	j.mu.Unlock()
+	if owner != keptByHand {
+		location = cur.location
+	}
 	switch {
 	case cur.location == location && finished:
 		if !k.forgetMissing(cur) {
+			k.save(j)
 			return nil
 		}
 	case cur.location == location: // tried again
@@ -578,6 +622,70 @@ func (k *keeper) keep(hash, location string) error {
 	j.mu.Unlock()
 	k.save(j)
 	return nil
+}
+
+func (k *keeper) addOwner(j *keepJob, owner string) {
+	var before []string
+	for _, r := range k.s.s.GetRoutesFromHash(j.hash) {
+		if k.opts.Routes[r] != "" && k.owns(j, r) {
+			before = append(before, r)
+		}
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.owners == nil { // not known until now
+		j.owners = before
+		if len(before) == 0 {
+			j.owners = []string{keptByHand}
+		}
+	}
+	if !slices.Contains(j.owners, owner) {
+		j.owners = append(slices.Clone(j.owners), owner)
+	}
+}
+
+// routeLeft forgets a torrent that a route no longer has, with the files written for it that which
+// says, unless what else has it wants them. in tells which routes have it.
+func (k *keeper) routeLeft(hash, route string, in func() []string, which removal) {
+	k.ops.Lock()
+	defer k.ops.Unlock()
+	left := in()
+	k.mu.Lock()
+	j := k.jobs[hash]
+	k.mu.Unlock()
+	if j == nil || slices.Contains(left, route) {
+		return
+	}
+	if len(left) > 0 && k.wantedBy(j, route, left) {
+		k.save(j)
+		return
+	}
+	k.removed(hash, which)
+}
+
+// wantedBy takes a route from a job's owners, and reports whether any is among those left.
+func (k *keeper) wantedBy(j *keepJob, route string, left []string) bool {
+	if j.legacy() {
+		saves := slices.ContainsFunc(left, func(r string) bool { return k.opts.Routes[r] != "" })
+		return saves || k.opts.Routes[route] == "" || !k.owns(j, route)
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	owned := func(r string) bool { return slices.Contains(j.owners, r) }
+	switch {
+	case owned(route):
+		j.owners = slices.DeleteFunc(slices.Clone(j.owners), func(o string) bool { return o == route })
+	case !slices.ContainsFunc(left, func(r string) bool { return !owned(r) }):
+		// what was saved by hand went with the last route that isn't one of those it's saved for
+		j.owners = slices.DeleteFunc(slices.Clone(j.owners), func(o string) bool { return o == keptByHand })
+	}
+	return owned(keptByHand) || slices.ContainsFunc(left, owned)
+}
+
+func (j *keepJob) legacy() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.owners == nil
 }
 
 // trim takes a job's copy back to the files it was once finished with, if it was.
@@ -665,6 +773,10 @@ func (d *diskCopy) forgetUnheld() {
 func (k *keeper) torrentRemoved(hash string, which removal) {
 	k.ops.Lock()
 	defer k.ops.Unlock()
+	k.removed(hash, which)
+}
+
+func (k *keeper) removed(hash string, which removal) {
 	j, err := k.hold(hash)
 	if err != nil {
 		k.s.log.Error().Err(err).Str(dlog.KeyHash, hash).Msg("a removed torrent's unfinished files stay on the disk")
@@ -727,19 +839,20 @@ func (k *keeper) wanted(hash string) ([]int, error) {
 }
 
 func (k *keeper) save(j *keepJob) {
+	// from before it's read, so that an older one is never saved over it
+	k.saving.Lock()
+	defer k.saving.Unlock()
+	if k.closed {
+		return
+	}
 	j.mu.Lock()
-	r := keepRecord{Copy: j.cur.record(), Finished: j.finished}
+	r := keepRecord{Copy: j.cur.record(), Finished: j.finished, Owners: j.owners}
 	if j.old != nil {
 		r.Old = j.old.record()
 	}
 	j.mu.Unlock()
 	b, err := json.Marshal(r)
 	if err == nil {
-		k.saving.Lock()
-		defer k.saving.Unlock()
-		if k.closed {
-			return
-		}
 		err = k.s.db.SaveKeep(j.hash, b)
 	}
 	if err != nil {
