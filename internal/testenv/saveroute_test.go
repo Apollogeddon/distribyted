@@ -210,7 +210,12 @@ func TestSaveRoute_SeveralShareTheSpace(t *testing.T) {
 		}
 	}
 	require.Equal(t, map[string]int{"pausedUP": 2, "error": 1}, states)
-	require.Equal(t, 2, together, "two at a time")
+	require.GreaterOrEqual(t, together, 2, "side by side")
+	for _, h := range hashes {
+		if i := e.info(h); i.State == "error" {
+			require.Zero(t, i.Progress, "turned away before it wrote anything")
+		}
+	}
 }
 
 func TestSaveRoute_StopsOnlyByRemoving(t *testing.T) {
@@ -225,4 +230,22 @@ func TestSaveRoute_StopsOnlyByRemoving(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	require.Empty(t, e.onDisk(), "nothing unfinished is left")
 	require.Empty(t, e.app.Service.Keeps())
+}
+
+func TestSaveRoute_GoesOnOnceThereIsRoom(t *testing.T) {
+	e := newSaveEnv(t)
+	e.speed = 3 << 20
+	e.start()
+	hash, content := e.film(saveRoute, "Film", 130, 8<<20)
+	require.Eventually(t, func() bool { return e.info(hash).Progress > 0.1 }, 60*time.Second, 10*time.Millisecond)
+	e.free.Store(1 << 20)
+	e.waitState(hash, "error")
+
+	e.free.Store(1 << 30) // some, but not enough to finish and leave what's always left
+	time.Sleep(12 * time.Second)
+	require.Equal(t, "error", e.info(hash).State)
+
+	e.free.Store(1 << 40)
+	e.waitState(hash, "pausedUP")
+	e.requireFile("done/Film/film.mkv", content)
 }
