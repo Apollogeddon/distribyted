@@ -7,6 +7,7 @@ import (
 	"maps"
 	"mime/multipart"
 	"net/http"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -794,7 +795,7 @@ func addAll(adds []func() error) (succeeded int, firstErr error) {
 // qBitTorrentsSetLocationHandler saves torrents' files to a folder for good, where qBittorrent
 // would move them there. It answers as qBittorrent 4.3.5 does: hashes it doesn't have are
 // skipped, and the files follow in the background.
-func qBitTorrentsSetLocationHandler(s torrentService) gin.HandlerFunc {
+func qBitTorrentsSetLocationHandler(ss *torrent.Stats, s torrentService, fusePath string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var missing []string
 		for _, key := range []string{"hashes", "location"} {
@@ -812,7 +813,10 @@ func qBitTorrentsSetLocationHandler(s torrentService) gin.HandlerFunc {
 			return
 		}
 		hashes := strings.FieldsFunc(strings.ToLower(c.PostForm("hashes")), func(r rune) bool { return r == '|' })
-		err := s.SetLocation(hashes, location)
+		others, err := stopSaving(ss, s, fusePath, hashes, location)
+		if err == nil && (len(others) > 0 || len(hashes) == 0) {
+			err = s.SetLocation(others, location)
+		}
 		status := http.StatusInternalServerError
 		switch {
 		case err == nil:
@@ -820,13 +824,43 @@ func qBitTorrentsSetLocationHandler(s torrentService) gin.HandlerFunc {
 			return
 		case errors.Is(err, torrent.ErrSaveFolder), errors.Is(err, torrent.ErrSaveNotWritable):
 			status = http.StatusForbidden
-		case errors.Is(err, torrent.ErrSaveMake):
+		case errors.Is(err, torrent.ErrSaveMake), errors.Is(err, errSaved):
 			status = http.StatusConflict
 		}
 		log.Warn().Err(err).Str("location", location).Msg("torrents weren't saved to the folder asked for via qBit API")
 		msg := err.Error()
 		c.String(status, strings.ToUpper(msg[:1])+msg[1:])
 	}
+}
+
+var errSaved = errors.New("the torrent is saved to disk already, and its files stay there")
+
+// stopSaving stops saving the torrents that location is the place in the mount of, as that's where
+// an app that changes its mind has qBittorrent move them back to, and returns the others.
+func stopSaving(ss *torrent.Stats, s torrentService, fusePath string, hashes []string, location string) (others []string, err error) {
+	at := path.Clean(filepath.ToSlash(location))
+	keeps := s.Keeps()
+	for _, h := range hashes {
+		in := path.Clean(filepath.ToSlash(fusePath))
+		if route := ss.GetRouteFromHash(h); route != "" {
+			in = path.Join(in, route)
+		}
+		if at != in {
+			others = append(others, h)
+			continue
+		}
+		k, ok := keeps[h]
+		if !ok {
+			continue // it's there
+		}
+		if k.State == torrent.KeepDone {
+			return nil, errSaved
+		}
+		if err := s.StopKeep(h); err != nil && !errors.Is(err, torrent.ErrTorrentNotFound) {
+			return nil, err
+		}
+	}
+	return others, nil
 }
 
 func qBitTorrentsDeleteHandler(s torrentService) gin.HandlerFunc {

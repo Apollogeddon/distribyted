@@ -420,6 +420,8 @@ func TestKeep_NeverOverwritesAndDeletesOnlyItsOwn(t *testing.T) {
 	e.seeder.Stop()
 	e.setLocation(hash, filepath.Join(e.folder, "second"))
 	require.Eventually(t, func() bool { return e.info(hash).SavePath == filepath.Join(e.folder, "second") }, 60*time.Second, 20*time.Millisecond)
+	// the old files go once it's said to be there
+	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(e.folder, "Pack", "extra")); return os.IsNotExist(err) }, 10*time.Second, 10*time.Millisecond)
 	require.Equal(t, []string{"second/Pack/E01.mkv", "second/Pack/E02.mkv", "second/Pack/extra/empty", "second/Pack/extra/note.txt"}, e.onDisk())
 	require.DirExists(t, filepath.Join(e.folder, "Pack"), "a folder that was there already stays")
 	require.NoDirExists(t, filepath.Join(e.folder, "Pack", "extra"))
@@ -616,4 +618,34 @@ func TestKeep_StaysOutOfItsOwnFolders(t *testing.T) {
 	e.waitState(hash, "error")
 	require.Contains(t, e.app.Service.Keeps()[hash].Problem, "distribyted's own folder")
 	require.NoFileExists(t, filepath.Join(e.dir, "planted"))
+}
+
+func TestKeep_StopsWhenPutBack(t *testing.T) {
+	e := newKeepEnv(t)
+	e.speed = 2 << 20
+	e.start()
+	content := randomContent(91, 8<<20)
+	hash := e.add("Pack", []PackFile{{Path: []string{"E01.mkv"}, Content: content}})
+	before := e.waitState(hash, "uploading").SavePath
+	e.setLocation(hash, before)
+	require.Empty(t, e.app.Service.Keeps(), "it's there already")
+
+	e.setLocation(hash, e.folder)
+	require.Eventually(t, func() bool { return e.info(hash).Progress > 0.1 }, 60*time.Second, 10*time.Millisecond)
+	status, _ := e.post("setLocation", url.Values{"hashes": {hash}, "location": {before + "-other"}})
+	require.Equal(t, http.StatusForbidden, status)
+	require.Len(t, e.app.Service.Keeps(), 1)
+
+	e.setLocation(hash, before)
+	require.Empty(t, e.app.Service.Keeps())
+	require.Equal(t, before, e.waitState(hash, "uploading").SavePath)
+	require.Empty(t, e.onDisk())
+	e.requireStreams("Pack/E01.mkv", content)
+
+	e.setLocation(hash, e.folder)
+	require.Eventually(t, func() bool { return e.info(hash).SavePath == e.folder }, 60*time.Second, 20*time.Millisecond)
+	status, body := e.post("setLocation", url.Values{"hashes": {hash}, "location": {before}})
+	require.Equal(t, http.StatusConflict, status)
+	require.Contains(t, body, "saved to disk already")
+	e.requireFile("Pack/E01.mkv", content)
 }

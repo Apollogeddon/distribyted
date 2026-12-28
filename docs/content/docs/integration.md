@@ -115,6 +115,7 @@ It answers at once and the files follow in the background, one torrent at a time
 - **Files left out** with `torrents/filePrio` aren't written. One chosen later is added.
 - **A file gets its name** once it's complete and has been read back against the torrent's hashes. Until then it's a hidden `.part` file beside it. A file that's there already is never replaced: the torrent stops with an error.
 - **Free space is checked first.** Without room for the torrent and 1 GiB to spare, nothing is written. If something else fills the disk meanwhile, it stops with 512 MiB left, and keeps what's written for when it's asked again.
+- **To stop,** set the location back to the torrent's `save_path` in the mount. What was written is removed and the torrent goes on streaming. One that's finished stays where it is, and this answers `409`.
 - **Deleting the torrent** leaves the files, unless `deleteFiles=true`. That removes only the files distribyted wrote and nobody has changed since.
 
 The answers are qBittorrent's: `400` without a `location`, `403` for a folder that can't be written to or isn't in `save_folders`, and `409` for one that can't be created. Setting another location once it's finished moves the files there, by copying, so it needs the room for both until it's done. Only torrents with version 1 hashes can be saved.
