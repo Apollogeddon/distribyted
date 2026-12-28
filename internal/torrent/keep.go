@@ -813,14 +813,18 @@ func (k *keeper) filesChosen(hash string) {
 	if err != nil {
 		return
 	}
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	for _, i := range wanted {
-		p := j.cur.planned()
-		if _, ok := j.cur.file(i); !ok && p != nil && i < len(p.files) && !p.files[i].pad {
-			j.finished = time.Time{}
-		}
+	cur := j.copy()
+	p := cur.planned()
+	if p == nil || !slices.ContainsFunc(wanted, func(i int) bool {
+		_, ok := cur.file(i)
+		return !ok && i < len(p.files) && !p.files[i].pad
+	}) {
+		return
 	}
+	j.mu.Lock()
+	j.finished = time.Time{}
+	j.mu.Unlock()
+	k.save(j) // its turn may only come after a restart
 }
 
 // wanted are the numbers of the torrent's files that weren't left out (torrents/filePrio).

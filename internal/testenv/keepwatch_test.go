@@ -1,6 +1,9 @@
 package testenv
 
 import (
+	"net/http"
+	"net/url"
+	"strconv"
 	"testing"
 	"time"
 
@@ -49,4 +52,48 @@ func TestKeep_GoesOnWhenOthersStopAskingForItsPieces(t *testing.T) {
 			e.requireFile("Film/film.mkv", film)
 		})
 	}
+}
+
+// dead adds a torrent that nobody has to a route.
+func (e *keepEnv) dead(route, name string, seed uint64) (hash string) {
+	e.t.Helper()
+	seeder, err := NewSeeder()
+	require.NoError(e.t, err)
+	mi, err := seeder.AddPack(name, []PackFile{{Path: []string{"film.mkv"}, Content: randomContent(seed, 1<<20)}}, keepPiece)
+	require.NoError(e.t, err)
+	seeder.Stop()
+	require.NoError(e.t, e.app.Service.AddTorrentMetaInfo(route, &mi))
+	return mi.HashInfoBytes().HexString()
+}
+
+// A file chosen after the others were finished may have to wait for its turn, through a restart too.
+func TestKeep_RemembersAFileChosenLater(t *testing.T) {
+	e := newSaveEnv(t)
+	e.start()
+	pack := []PackFile{{Path: []string{"a.mkv"}, Content: randomContent(221, 1<<20)}, {Path: []string{"b.mkv"}, Content: randomContent(222, 1<<20)}}
+	hash := e.add("Pack", pack)
+	choose := func(priority string) {
+		status, _ := e.post("filePrio", url.Values{"hash": {hash}, "id": {"1"}, "priority": {priority}})
+		require.Equal(t, http.StatusOK, status)
+	}
+	choose("0")
+	e.setLocation(hash, e.folder)
+	e.waitState(hash, "uploading")
+	var dead []string
+	for i := range 3 { // all that are saved at a time
+		h := e.dead(saveRoute, "Dead"+strconv.Itoa(i), uint64(223+i))
+		dead = append(dead, h)
+		require.Eventually(t, func() bool { return !e.app.Service.Keeps()[h].Waiting }, 20*time.Second, 20*time.Millisecond)
+	}
+	choose("1")
+	require.Equal(t, "moving", e.info(hash).State)
+	e.stop()
+	e.start()
+	require.Equal(t, "moving", e.info(hash).State)
+	for _, h := range dead {
+		require.NoError(t, e.app.Service.RemoveFromHash(saveRoute, h))
+	}
+	e.connect(hash)
+	e.waitState(hash, "uploading")
+	e.requireFile("Pack/b.mkv", pack[1].Content)
 }
