@@ -245,7 +245,7 @@ func (k *keeper) plan(j *keepJob, info *metainfo.Info) {
 		d.setPlan(p)
 		for i := range p.hashes {
 			if d.has(i) {
-				k.cache.keepPiece(p.hash(i), copyPiece{d, i})
+				k.cache.keepPiece(copyPiece{d, i})
 			}
 		}
 	}
@@ -726,7 +726,7 @@ func (k *keeper) trim(j *keepJob) bool {
 // discard removes the copy a job is making.
 func (k *keeper) discard(j *keepJob) {
 	d := j.copy()
-	k.cache.dropKept(func(p keptPiece) bool { c, ok := p.(copyPiece); return ok && c.d == d })
+	k.cache.dropKept(func(o *diskCopy) bool { return o == d })
 	if err := d.remove(removeAll); err != nil {
 		k.s.log.Warn().Err(err).Str(dlog.KeyHash, j.hash).Msg("removing an unfinished copy")
 	}
@@ -743,7 +743,7 @@ func (k *keeper) detach(j *keepJob) {
 	delete(k.jobs, j.hash)
 	k.order = slices.DeleteFunc(k.order, func(h string) bool { return h == j.hash })
 	k.mu.Unlock()
-	k.cache.dropKept(func(p keptPiece) bool { c, ok := p.(copyPiece); return ok && c.d.hash == j.hash })
+	k.cache.dropKept(func(d *diskCopy) bool { return d.hash == j.hash })
 }
 
 func (k *keeper) forget(j *keepJob) {

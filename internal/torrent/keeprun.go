@@ -269,7 +269,7 @@ func (r *copyRun) adopt(ctx context.Context) error {
 			continue
 		}
 		r.d.setHas(p, true)
-		r.k.cache.keepPiece(r.plan.hash(p), copyPiece{r.d, p})
+		r.k.cache.keepPiece(copyPiece{r.d, p})
 		if !r.pt.PieceState(p).Complete {
 			r.pt.Piece(p).UpdateCompletion()
 		}
@@ -635,7 +635,7 @@ func (r *copyRun) write(i int) (bool, error) {
 	r.unsynced = append(r.unsynced, i)
 	r.progressAt = time.Now()
 	r.d.setHas(i, true)
-	r.k.cache.keepPiece(hash, copyPiece{r.d, i})
+	r.k.cache.keepPiece(copyPiece{r.d, i})
 	if !r.pt.PieceState(i).Complete {
 		r.pt.Piece(i).UpdateCompletion()
 	}
@@ -723,7 +723,7 @@ func (r *copyRun) finish() error {
 	r.j.mu.Unlock()
 	r.k.save(r.j)
 	if old != nil {
-		r.k.cache.dropKept(func(p keptPiece) bool { c, ok := p.(copyPiece); return ok && c.d == old })
+		r.k.cache.dropKept(func(d *diskCopy) bool { return d == old })
 		if err := old.remove(removeAll); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			r.k.s.log.Warn().Err(err).Str(dlog.KeyHash, r.j.hash).Str("location", old.location).Msg("removing a moved torrent's old files")
 		}

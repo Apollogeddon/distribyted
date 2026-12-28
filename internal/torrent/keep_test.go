@@ -299,3 +299,28 @@ func TestKeeper_NewOnesGoBeforeThoseThatHadATurn(t *testing.T) {
 
 	require.Less(t, stallFor(0), stallFor(1))
 }
+
+func TestPieceCache_KnowsEachCopyOfAPiece(t *testing.T) {
+	c := NewPieceCache(nil)
+	content := []byte("0123456789" + "0123456789" + "else")
+	a, _ := newTestCopy(t, content)
+	b, _ := newTestCopy(t, content)
+	for _, d := range []*diskCopy{a, b, a} {
+		for i := range 3 {
+			c.keepPiece(copyPiece{d, i})
+		}
+	}
+	same, rest := a.planned().hash(0), a.planned().hash(2)
+	require.ElementsMatch(t, []copyPiece{{a, 0}, {a, 1}, {b, 0}, {b, 1}}, c.keptLocked(same))
+	require.ElementsMatch(t, []copyPiece{{a, 2}, {b, 2}}, c.keptLocked(rest))
+	// one that only begins the same is another
+	require.Empty(t, c.keptLocked(same[:39]+string("0123456789abcdef"[(same[39]+1)%16])))
+
+	c.dropKept(func(d *diskCopy) bool { return d == a })
+	require.ElementsMatch(t, []copyPiece{{b, 0}, {b, 1}}, c.keptLocked(same))
+	c.keepPiece(copyPiece{b, 1})
+	require.Len(t, c.keptLocked(same), 2)
+	c.dropKept(func(d *diskCopy) bool { return d == b })
+	require.Empty(t, c.keptLocked(same))
+	require.Empty(t, c.keptMore)
+}

@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/anacrolix/torrent/metainfo"
 )
 
 // diskCopy is a torrent's files in a folder outside the mount, or on their way there. A file is
@@ -450,13 +452,14 @@ func (d *diskCopy) good(piece int, buf []byte) bool {
 	return err == nil && n == len(b) && sha1.Sum(b) == p.hashes[piece] //nolint:gosec // as above
 }
 
-// copyPiece is a piece of a copy as the piece cache reads it.
+// copyPiece is a piece of a copy as the piece cache reads it. Everything but ReadAt must return at once,
+// as the client asks with its lock held.
 type copyPiece struct {
 	d *diskCopy
 	i int
 }
 
-var _ keptPiece = copyPiece{}
+func (c copyPiece) hash() metainfo.Hash { return c.d.planned().hashes[c.i] }
 
 func (c copyPiece) Size() int64 { return c.d.planned().pieceSize(c.i) }
 func (c copyPiece) Intact() bool {

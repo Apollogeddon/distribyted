@@ -45,23 +45,15 @@ type PieceCache struct {
 	// a kept copy (piececopy.go)
 	aside   map[string]struct{}
 	partial *filecache.Cache
-	// kept are the pieces that can be read back from a kept copy
-	kept map[string][]keptPiece
-}
-
-// keptPiece is a piece written to a kept copy. Everything but ReadAt must return at once, as the
-// client asks with its lock held.
-type keptPiece interface {
-	ReadAt(b []byte, off int64) (int, error)
-	Size() int64
-	// Intact is false once the copy is known not to hold the piece any more.
-	Intact() bool
-	Distrust()
+	// kept are the pieces that can be read back from a kept copy, by the start of their hash, as there
+	// can be a great many. keptMore are the others of those that begin the same, such as one being moved.
+	kept     map[keptKey]copyPiece
+	keptMore map[keptKey][]copyPiece
 }
 
 // NewPieceCache keeps every piece in main, unprotected.
 func NewPieceCache(main *filecache.Cache) *PieceCache {
-	return &PieceCache{main: main, starts: map[string]struct{}{}, aside: map[string]struct{}{}, kept: map[string][]keptPiece{}}
+	return &PieceCache{main: main, starts: map[string]struct{}{}, aside: map[string]struct{}{}, kept: map[keptKey]copyPiece{}, keptMore: map[keptKey][]copyPiece{}}
 }
 
 // OpenPieceCache opens the main cache at mainRoot and, when percent is above 0, the protected
