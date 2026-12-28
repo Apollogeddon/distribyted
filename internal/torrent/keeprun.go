@@ -38,6 +38,9 @@ const (
 	keepStall = 5 * time.Minute
 	// keepRoomEvery is how often to look whether there's space again for those that ran out.
 	keepRoomEvery = 10 * time.Second
+	// keepFullWait is how long to wait when a write failed for want of space, however much there seems
+	// to be.
+	keepFullWait = time.Minute
 	// keepChecks is how often a piece can read back wrong before the disk is given up on.
 	keepChecks = 3
 )

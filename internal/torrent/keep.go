@@ -138,7 +138,8 @@ type keepJob struct {
 	mu       sync.Mutex
 	cur, old *diskCopy // old is the finished copy cur replaces
 	problem  string
-	noRoom   bool // stopped for want of space, so it can go on once there is some
+	noRoom   bool      // stopped for want of space, so it can go on once there is some
+	roomFrom time.Time // from when to look for it
 	finished time.Time
 	held     bool // being changed, so it mustn't start
 	// owners are the routes it's saved for, and keptByHand for SetLocation. It's nil for one saved
@@ -866,7 +867,11 @@ func (k *keeper) save(j *keepJob) {
 
 func (k *keeper) fail(j *keepJob, err error) {
 	j.mu.Lock()
-	j.problem, j.noRoom = shortProblem(err), errors.Is(err, errNoRoom)
+	j.problem, j.noRoom, j.roomFrom = shortProblem(err), errors.Is(err, errNoRoom), time.Time{}
+	if isDiskFull(err) {
+		// the disk said so itself, for all that free may say, as with a quota: no use in asking at once
+		j.noRoom, j.roomFrom = true, time.Now().Add(keepFullWait)
+	}
 	j.mu.Unlock()
 	k.s.log.Error().Err(err).Str(dlog.KeyHash, j.hash).Str("location", j.copy().location).
 		Msg("saving a torrent to disk stopped: " + shortProblem(err))
@@ -885,7 +890,7 @@ func (k *keeper) afterRoom() {
 	k.mu.Unlock()
 	for _, j := range jobs {
 		j.mu.Lock()
-		stopped, d := j.noRoom && j.problem != "" && !j.held, j.cur
+		stopped, d := j.noRoom && j.problem != "" && !j.held && time.Now().After(j.roomFrom), j.cur
 		j.mu.Unlock()
 		if !stopped {
 			continue
