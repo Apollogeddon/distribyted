@@ -2,3 +2,7 @@
 bin
 dist
 *.out
+docs
+distribyted-data
+coverage.out
+junit-report.xml

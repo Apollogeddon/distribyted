@@ -47,7 +47,7 @@ tasks:
     desc: Build the binary into bin/, named for the version and platform (override with BIN_OUTPUT=...)
     deps: [generate]
     cmds:
-      - go build -o {{.BIN_OUTPUT}} -tags release -ldflags "-X=main.Version={{.VERSION}}" ./cmd/distribyted
+      - go build -trimpath -o {{.BIN_OUTPUT}} -tags release -ldflags "-X=main.Version={{.VERSION}}" ./cmd/distribyted
   start:
     desc: Run from source with ./distribyted-data/config/config.yaml (written on first run), or the config path after --
     cmds:
