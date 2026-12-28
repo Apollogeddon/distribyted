@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.9.0](https://github.com/Apollogeddon/distribyted/compare/v1.8.3...v1.9.0) (2026-12-28)
+
+
+### Features
+
+* Save a torrent to disk while it streams ([#220](https://github.com/Apollogeddon/distribyted/issues/220)) ([6bfca25](https://github.com/Apollogeddon/distribyted/commit/6bfca258252da994aa223ec5cc42601ec36711cf))
+
+
+### Bug Fixes
+
+* Go on saving a torrent once the disk has room again ([#222](https://github.com/Apollogeddon/distribyted/issues/222)) ([d99f7d9](https://github.com/Apollogeddon/distribyted/commit/d99f7d93d59a8e082939468ae65bad0a4a333169))
+
 ## [1.8.3](https://github.com/Apollogeddon/distribyted/compare/v1.8.2...v1.8.3) (2026-12-27)
 
 
