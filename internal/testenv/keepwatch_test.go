@@ -86,10 +86,13 @@ func TestKeep_RemembersAFileChosenLater(t *testing.T) {
 		require.Eventually(t, func() bool { return !e.app.Service.Keeps()[h].Waiting }, 20*time.Second, 20*time.Millisecond)
 	}
 	choose("1")
-	require.Equal(t, "moving", e.info(hash).State)
+	i := e.info(hash)
+	require.Equal(t, "moving", i.State)
+	require.Less(t, i.Progress, 1.0)
+	require.Positive(t, i.AmountLeft)
 	e.stop()
 	e.start()
-	require.Equal(t, "moving", e.info(hash).State)
+	e.waitState(hash, "moving")
 	for _, h := range dead {
 		require.NoError(t, e.app.Service.RemoveFromHash(saveRoute, h))
 	}

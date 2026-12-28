@@ -33,6 +33,11 @@ func TestQBitTorrent_SavedToDisk(t *testing.T) {
 	require.Equal(t, []int64{1000, 1 << 30, 250, 750, -1}, []int64{q.Size, q.TotalSize, q.Completed, q.AmountLeft, q.CompletionOn})
 	require.Equal(t, int64(qBitNoEta), q.Eta)
 
+	// all of it written isn't all of it there
+	q = show(dtorrent.Kept{Location: "/disk", Size: 1000, Done: 1000})
+	require.Equal(t, int64(1), q.AmountLeft)
+	require.Less(t, q.Progress, 1.0)
+
 	q = show(dtorrent.Kept{Location: "/disk", State: dtorrent.KeepFailed, Size: 1000, Done: 250})
 	require.Equal(t, "error", q.State)
 

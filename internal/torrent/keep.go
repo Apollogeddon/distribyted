@@ -525,6 +525,10 @@ func (j *keepJob) kept() Kept {
 	if p := cur.planned(); p != nil {
 		for _, i := range cur.numbers() {
 			v.Files[i] = cur.written(i)
+			if f, _ := cur.file(i); f.Stage != stageDone && v.Files[i] > 0 {
+				// not before it's been read back and has its name, which with all of it written can take a while
+				v.Files[i] = min(v.Files[i], p.files[i].length-1)
+			}
 			v.Size += p.files[i].length
 			v.Done += v.Files[i]
 		}

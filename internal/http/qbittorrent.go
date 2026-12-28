@@ -367,11 +367,15 @@ func (q *qBitTorrent) keep(k torrent.Kept) {
 	if k.State == torrent.KeepDone || k.From != "" {
 		return
 	}
-	q.Completed, q.Downloaded, q.AmountLeft = k.Done, k.Done, q.Size-k.Done
+	// an app that goes by these looks for the files once nothing is left, so until they're there, as
+	// while one chosen later waits for its turn, something is
+	q.AmountLeft = max(q.Size-k.Done, 1)
+	q.Completed = max(q.Size-q.AmountLeft, 0)
+	q.Downloaded = q.Completed
 	q.CompletionOn = -1
 	q.Progress = 0
 	if q.Size > 0 {
-		q.Progress = float64(k.Done) / float64(q.Size)
+		q.Progress = float64(q.Completed) / float64(q.Size)
 	}
 	q.Eta = qBitNoEta
 	if q.Dlspeed > 0 && k.State == torrent.KeepSaving {
