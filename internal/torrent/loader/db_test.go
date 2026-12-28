@@ -2,6 +2,7 @@ package loader
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -276,4 +277,38 @@ func TestDB_Keeps(t *testing.T) {
 	keeps, err = db.ListKeeps()
 	require.NoError(t, err)
 	require.Empty(t, keeps)
+}
+
+// What a torrent being saved has got to is written over and over, which mustn't fill the disk.
+func TestDB_FreesTheSpaceOfWhatWasWrittenAgain(t *testing.T) {
+	dir := t.TempDir()
+	size := func() (n int64) {
+		files, err := filepath.Glob(filepath.Join(dir, "*.vlog"))
+		require.NoError(t, err)
+		for _, f := range files {
+			fi, err := os.Stat(f)
+			require.NoError(t, err)
+			n += fi.Size()
+		}
+		return n
+	}
+	db, err := NewDB(dir)
+	require.NoError(t, err)
+	record := make([]byte, 1<<20)
+	for i := range 300 {
+		for n := range record {
+			record[n] = byte(i * n)
+		}
+		require.NoError(t, db.SaveKeep("0123456789abcdef0123456789abcdef01234567", record))
+	}
+	require.NoError(t, db.Close())
+	db, err = NewDB(dir)
+	require.NoError(t, err)
+	defer db.Close()
+	before := size()
+	db.freeSpace()
+	require.Less(t, size(), before/2)
+	kept, err := db.ListKeeps()
+	require.NoError(t, err)
+	require.Equal(t, map[string][]byte{"0123456789abcdef0123456789abcdef01234567": record}, kept)
 }

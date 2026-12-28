@@ -30,8 +30,9 @@ const (
 	keepWindowPieces = 128
 	// keepBackOff is how long nothing is asked for after someone watching ran short.
 	keepBackOff = 2 * time.Second
-	// keepSaveEvery is how much of the work a crash can lose.
-	keepSaveEvery = 5 * time.Second
+	// keepSaveEvery is how much of the work a crash can lose. Each time adds the whole record to the
+	// database, which only gives the space back later.
+	keepSaveEvery = 30 * time.Second
 	// keepSweepEvery is how often the cache is looked through for pieces still to be written,
 	// before it evicts them.
 	keepSweepEvery = 500 * time.Millisecond
