@@ -54,8 +54,44 @@ tasks:
       - go run ./cmd/distribyted {{.CLI_ARGS}}
   test:
     desc: Run every test, including the integration tests, with coverage and a JUnit report
+    vars:
+      # every package but testenv
+      OTHER_PACKAGES:
+        sh: go list -f '{{`{{if ne .Name "testenv"}}{{.ImportPath}}{{end}}`}}' ./...
+      KEEP: '^TestKeep_'
+      ROUTE: '^TestSaveRoute_'
+      SHARED: '^TestSave(Shared|Stream)_'
     cmds:
-      - '{{.GOTESTSUM}} --junitfile junit-report.xml -- -coverprofile=coverage.out -covermode=atomic ./...'
+      - rm -rf bin/test
+      - mkdir -p bin/test/cover
+      # joined whether or not a part fails
+      - defer: { task: test:report }
+      - task: test:part
+        vars: { NAME: packages, ARGS: '{{.OTHER_PACKAGES | catLines}}' }
+      - task: test:testenv
+        vars: { KEEP: '{{.KEEP}}', ROUTE: '{{.ROUTE}}', SHARED: '{{.SHARED}}' }
+  # Side by side, as these mostly wait, and in a process each, as they read counters the whole process
+  # shares. The last skips just what the others run, so a new or renamed test always runs.
+  test:testenv:
+    internal: true
+    deps:
+      - task: test:part
+        vars: { NAME: keep, ARGS: "-run '{{.KEEP}}' ./internal/testenv" }
+      - task: test:part
+        vars: { NAME: route, ARGS: "-run '{{.ROUTE}}' ./internal/testenv" }
+      - task: test:part
+        vars: { NAME: shared, ARGS: "-run '{{.SHARED}}' ./internal/testenv" }
+      - task: test:part
+        vars: { NAME: rest, ARGS: "-skip '{{.KEEP}}|{{.ROUTE}}|{{.SHARED}}' ./internal/testenv" }
+  test:part:
+    internal: true
+    cmds:
+      - '{{.GOTESTSUM}} --jsonfile bin/test/{{.NAME}}.json -- -cover -covermode=atomic {{.ARGS}} -args -test.gocoverdir="{{.ROOT_DIR}}/bin/test/cover"'
+  test:report:
+    internal: true
+    cmds:
+      - go tool covdata textfmt -i=bin/test/cover -o coverage.out
+      - '{{.GOTESTSUM}} --junitfile junit-report.xml --raw-command -- cat bin/test/*.json'
   test:short:
     desc: Run the unit tests only, skipping the integration tests
     cmds:
