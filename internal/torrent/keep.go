@@ -81,6 +81,8 @@ type KeepOptions struct {
 	Edges string
 	// Free stands in for asking the system how much of the disk is free, in tests.
 	Free func(dir string) (int64, bool)
+	// Sync stands in for having a file reach the disk, in tests.
+	Sync func(*os.File) error
 }
 
 // spareSpace is left free on the disk, for whatever else writes to it.
@@ -94,6 +96,7 @@ type keeper struct {
 	cache *PieceCache
 	opts  KeepOptions
 	free  func(dir string) (int64, bool)
+	sync  func(*os.File) error
 
 	// ops is held while a job is changed from outside its run
 	ops sync.Mutex
@@ -149,12 +152,15 @@ type keepRecord struct {
 func (s *Service) KeepCopies(cache *PieceCache, opts KeepOptions) error {
 	ctx, cancel := context.WithCancel(s.ctx)
 	k := &keeper{
-		s: s, cache: cache, opts: opts, free: freeSpace, jobs: map[string]*keepJob{},
+		s: s, cache: cache, opts: opts, free: freeSpace, sync: (*os.File).Sync, jobs: map[string]*keepJob{},
 		running: map[*keepJob]*keepRunning{},
 		wake:    make(chan struct{}, 1), ctx: ctx, cancel: cancel, done: make(chan struct{}),
 	}
 	if opts.Free != nil {
 		k.free = opts.Free
+	}
+	if opts.Sync != nil {
+		k.sync = opts.Sync
 	}
 	records, err := s.db.ListKeeps()
 	if err != nil {

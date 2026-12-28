@@ -44,6 +44,7 @@ type keepEnv struct {
 	app    *TestApp
 	routes map[string]string // where routes save to
 
+	sync    func(*os.File) error
 	written bool // whether free goes down as files are written
 }
 
@@ -66,6 +67,7 @@ func (e *keepEnv) start() {
 		Folders: []string{e.folder},
 		Never:   []string{e.dir},
 		Routes:  e.routes,
+		Sync:    e.sync,
 		Free: func(string) (int64, bool) {
 			n := e.free.Load()
 			if e.written {

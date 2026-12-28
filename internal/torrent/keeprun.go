@@ -81,8 +81,9 @@ type copyRun struct {
 	hashes map[string]bool // of the pieces asked for: some torrents repeat one
 	buf    []byte
 
+	unsynced []int // written since the disk last took everything
+
 	hungryAt, savedAt, sweptAt, progressAt time.Time
-	dirty                                  bool
 }
 
 func (k *keeper) run(ctx context.Context, j *keepJob, t dfs.Torrent) error {
@@ -254,7 +255,9 @@ func (r *copyRun) close() {
 	for i := range r.asked {
 		r.release(i)
 	}
-	r.sync()
+	if err := r.sync(); err != nil {
+		r.k.s.log.Warn().Err(err).Str(dlog.KeyHash, r.j.hash).Msg("saving a torrent to disk stopped")
+	}
 	for _, f := range r.parts {
 		_ = f.Close()
 	}
@@ -263,20 +266,27 @@ func (r *copyRun) close() {
 	}
 }
 
-// sync has what was written reach the disk before it's recorded as written.
-func (r *copyRun) sync() {
+// sync has what was written reach the disk before it's recorded as written. When that fails, what was
+// written since it last worked is missing again: the system may have dropped it, and says so only once.
+func (r *copyRun) sync() error {
 	r.savedAt = time.Now()
-	if !r.dirty {
-		return
+	if len(r.unsynced) == 0 {
+		return nil
 	}
+	var err error
 	for _, f := range r.parts {
-		if err := f.Sync(); err != nil {
-			r.k.s.log.Warn().Err(err).Str(dlog.KeyHash, r.j.hash).Msg("a copy may not have reached the disk")
-			return
-		}
+		err = errors.Join(err, r.k.sync(f))
 	}
-	r.dirty = false
+	if err != nil {
+		for _, i := range r.unsynced {
+			r.d.setHas(i, false)
+			r.pt.Piece(i).UpdateCompletion()
+		}
+		err = fmt.Errorf("what was written may not have reached the disk: %w", err)
+	}
+	r.unsynced = nil
 	r.k.save(r.j)
+	return err
 }
 
 // fetch gets every missing piece and writes it.
@@ -299,7 +309,9 @@ func (r *copyRun) fetch(ctx context.Context) error {
 			return err
 		}
 		if time.Since(r.savedAt) > keepSaveEvery {
-			r.sync()
+			if err := r.sync(); err != nil {
+				return err
+			}
 		}
 		if len(r.asked) > 0 {
 			r.k.s.offerPeers(r.t)
@@ -313,8 +325,7 @@ func (r *copyRun) fetch(ctx context.Context) error {
 		case <-tick.C:
 		}
 	}
-	r.sync()
-	return nil
+	return r.sync()
 }
 
 // collect writes the pieces asked for that have come.
@@ -487,7 +498,7 @@ func (r *copyRun) write(i int) (bool, error) {
 			return false, fmt.Errorf("writing piece %d: %w", i, err)
 		}
 	}
-	r.dirty = true
+	r.unsynced = append(r.unsynced, i)
 	r.progressAt = time.Now()
 	r.d.setHas(i, true)
 	r.k.cache.keepPiece(hash, copyPiece{r.d, i})
@@ -529,7 +540,8 @@ func (r *copyRun) check(ctx context.Context) (wrong int, err error) {
 // finish gives every file its real name, then removes the copy this one replaces.
 func (r *copyRun) finish() error {
 	for i, part := range r.parts {
-		if err := part.Sync(); err != nil {
+		if err := r.k.sync(part); err != nil {
+			r.d.forgetPieces(i)
 			return err
 		}
 		fi, err := part.Stat()
