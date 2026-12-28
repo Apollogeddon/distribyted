@@ -36,6 +36,27 @@ type mockTorrentService struct {
 	listLinksFunc          func() (map[string]string, error)
 	removeLinkFunc         func(path string) error
 	findPeersFunc          func(h string) error
+	setLocationFunc        func(hashes []string, location string) error
+	removeWithFilesFunc    func(h string) error
+	retried, stopped       []string
+}
+
+func (m *mockTorrentService) SetLocation(hashes []string, location string) error {
+	return m.setLocationFunc(hashes, location)
+}
+
+func (m *mockTorrentService) RemoveWithFiles(h string) error {
+	return m.removeWithFilesFunc(h)
+}
+
+func (m *mockTorrentService) RetryKeep(h string) error {
+	m.retried = append(m.retried, h)
+	return nil
+}
+
+func (m *mockTorrentService) StopKeep(h string) error {
+	m.stopped = append(m.stopped, h)
+	return nil
 }
 
 func (m *mockTorrentService) FindPeers(h string) error {

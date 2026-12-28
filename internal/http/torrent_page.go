@@ -34,6 +34,9 @@ type torrentPage struct {
 	// PrepareURL, FreeURL and DeleteURL act on the whole torrent.
 	PrepareURL, FreeURL, DeleteURL string
 	DeleteQuestion                 string
+	// Save is how saving it to disk goes, for one that is, and KeepURL goes on or stops it.
+	Save    *saveView
+	KeepURL string
 }
 
 type peerView struct {
@@ -133,6 +136,10 @@ func newTorrentPage(ss *torrent.Stats, s torrentService, cfs containerFS, route,
 		page.Torrent = torrentView{Name: t.Name(), Route: route, Hash: hash}
 	}
 	page.DeleteQuestion = page.Torrent.DeleteQuestion()
+	if k, ok := keepsOf(s)[hash]; ok {
+		v := newSaveView(k, page.Title, base)
+		page.Save, page.KeepURL = &v, base+"/keep"
+	}
 
 	// every link's source, to find the links that show each file
 	links := map[string][]string{}

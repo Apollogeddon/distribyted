@@ -50,6 +50,12 @@ torrent:
   # Folder where distribyted metadata will be stored.
   metadata_folder: ./distribyted-data/metadata
 
+  # Folders torrents may be saved to for good, with those beneath them, when an app asks for it
+  # through torrents/setLocation. None by default, so it's refused. Each must be there already.
+  # save_folders:
+  #   - /media/films
+  #   - /media/shows
+
   # Disable IPv6.
   #disable_ipv6: true
 

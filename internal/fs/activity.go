@@ -335,6 +335,50 @@ func ActiveReads() []ReadActivity {
 	return out
 }
 
+// hungryAfter is how long a read may wait before whoever is playing counts as short of data.
+const hungryAfter = 300 * time.Millisecond
+
+// Playback reports whether anything is being played, and whether any of it is short of data: a
+// read is waiting, or what's cached ahead doesn't fill its readahead yet. Work nobody waits for
+// holds off meanwhile. A torrent with no peers isn't counted short, as holding off can't help it.
+func Playback() (playing, hungry bool) {
+	type reading struct {
+		h *torrentFileHandle
+		a *handleActivity
+	}
+	activities.Lock()
+	list := make([]reading, 0, len(activities.m))
+	for h, a := range activities.m {
+		list = append(list, reading{h, a})
+	}
+	activities.Unlock()
+
+	now := time.Now()
+	for _, r := range list {
+		var waiting time.Duration
+		if ws := r.a.waitingSince.Load(); ws != 0 {
+			waiting = now.Sub(time.Unix(0, ws))
+		}
+		r.a.mu.Lock()
+		pos, last := r.a.pos, r.a.lastRead
+		r.a.mu.Unlock()
+		if waiting == 0 && (last.IsZero() || now.Sub(last) > activityIdle) {
+			continue
+		}
+		playing = true
+		s := r.a.file.pieces
+		if s == nil {
+			continue
+		}
+		// cachedAhead counts only so many pieces, which very small ones reach first
+		need := min(r.h.currentReadahead(), s.length-pos, maxAheadPieces/2*s.pieceLen)
+		if (waiting >= hungryAfter || s.cachedAhead(pos) < need) && s.t.Stats().ActivePeers > 0 {
+			return true, true
+		}
+	}
+	return playing, false
+}
+
 // cachedAhead is how many of the file's bytes from off are in cached pieces, without a gap,
 // counting at most maxAheadPieces pieces.
 func (s *pieceSync) cachedAhead(off int64) int64 {

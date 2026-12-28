@@ -177,7 +177,7 @@ func (d *torrentFile) Prepare(req Request) bool {
 	if req.What == PrepareNone {
 		begin, end := s.pieceRange(0, s.length)
 		s.t.CancelPieces(begin, end)
-		unwantPieces(d.hash, begin, end)
+		UnwantPieces(d.hash, begin, end)
 		return true
 	}
 
@@ -202,7 +202,7 @@ func (d *torrentFile) Prepare(req Request) bool {
 				missing = append(missing, i)
 			}
 		}
-		wantPieces(d.hash, missing, req.Why)
+		WantPieces(d.hash, missing, req.Why)
 		s.t.DownloadPieces(r[0], r[1])
 	}
 	// the torrent may have let its peers go while it sat unread

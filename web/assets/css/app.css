@@ -717,6 +717,16 @@ a.figure:hover .figure-label { color: var(--accent-text); text-decoration: under
 .recent .row-facts { margin-top: 0.1rem; }
 
 /* a stream: its rail shows what has played, then what's cached ahead, then the rest */
+.saves { display: grid; gap: 1rem 2rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); margin: 0; padding: 0; list-style: none; }
+.save { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; min-width: 0; }
+.save-name { min-width: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.save-label { display: inline-flex; align-items: baseline; gap: 0.4rem; color: var(--text-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.save-label svg { flex: none; align-self: center; width: 1rem; height: 1rem; }
+.save-ok { color: var(--ok); }
+.save-error { color: var(--warn); font-weight: 550; }
+.save .meter { flex-basis: 100%; margin-top: 0.4rem; }
+.row-facts .save-place { white-space: normal; overflow-wrap: anywhere; }
+
 .streams { display: grid; gap: 1.75rem; margin: 0; padding: 0; list-style: none; }
 .stream { min-width: 0; }
 .stream-name { font-size: 1.5rem; overflow-wrap: anywhere; }

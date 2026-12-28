@@ -128,6 +128,37 @@ func (s *Seeder) AddFileWithPieceLength(name string, content []byte, announceURL
 	}, nil
 }
 
+// PackFile is a file of a torrent AddPack makes.
+type PackFile struct {
+	Path    []string
+	Content []byte
+}
+
+// AddPack seeds a torrent with several files, whose paths can be anything.
+func (s *Seeder) AddPack(name string, files []PackFile, pieceLength int64) (metainfo.MetaInfo, error) {
+	info := metainfo.Info{Name: name, PieceLength: pieceLength}
+	var content []byte
+	for _, f := range files {
+		info.Files = append(info.Files, metainfo.FileInfo{Path: f.Path, Length: int64(len(f.Content))})
+		content = append(content, f.Content...)
+	}
+	for b := content; len(b) > 0; b = b[min(pieceLength, int64(len(b))):] {
+		h := metainfo.HashBytes(b[:min(pieceLength, int64(len(b)))])
+		info.Pieces = append(info.Pieces, h[:]...)
+	}
+	var mi metainfo.MetaInfo
+	var err error
+	if mi.InfoBytes, err = bencode.Marshal(info); err != nil {
+		return mi, err
+	}
+	s.content.add(mi.HashInfoBytes(), content)
+	t, err := s.client.AddTorrent(&mi)
+	if err != nil {
+		return mi, err
+	}
+	return mi, t.VerifyDataContext(context.Background())
+}
+
 func (s *Seeder) PeerAddr() string {
 	addrs := s.client.ListenAddrs()
 	if len(addrs) > 0 {

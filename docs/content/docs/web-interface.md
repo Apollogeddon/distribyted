@@ -30,6 +30,11 @@ that still wait for their torrent, and reads that gave up in the last hour, each
 for what to do about it. It isn't there when nothing is. When no torrent at all has a peer, the
 line at the top says so once instead.
 
+While a torrent is being [saved to disk](../integration/#saving-a-torrent-to-disk), its name
+is next with a bar and how far it is. It's marked as saved for a day once it's done, and one that
+stopped says why. The torrent's own page has where it goes and how much is written, and buttons to try
+again or stop.
+
 Then come three figures, each opening the page with the detail:
 
 - **Torrents:** how many there are and what they hold in all, and how many are still loading. A

@@ -42,6 +42,30 @@ type MockLoaderAdder struct {
 	Peers        map[string][]string
 	Unlisted     map[string][]string
 	Added        map[string]time.Time
+	Kept         map[string][]byte
+}
+
+func (m *MockLoaderAdder) SaveKeep(hash string, record []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Kept == nil {
+		m.Kept = make(map[string][]byte)
+	}
+	m.Kept[hash] = record
+	return nil
+}
+
+func (m *MockLoaderAdder) ListKeeps() (map[string][]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return maps.Clone(m.Kept), nil
+}
+
+func (m *MockLoaderAdder) ForgetKeep(hash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.Kept, hash)
+	return nil
 }
 
 func (m *MockLoaderAdder) SaveAdded(hash string, at time.Time) error {

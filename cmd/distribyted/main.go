@@ -362,6 +362,14 @@ func load(configPath string, o overrides) error {
 		tm,
 	)
 
+	fusePath := "/distribyted-data/mount"
+	if conf.Fuse != nil && conf.Fuse.Path != "" {
+		fusePath = conf.Fuse.Path
+	}
+	if err := ts.KeepCopies(sl.fc, keepOptions(conf, fusePath)); err != nil {
+		return err
+	}
+
 	var mh *fuse.Handler
 	if conf.Fuse != nil {
 		mh = fuse.NewHandler(o.fuseAllowOther || conf.Fuse.AllowOther, conf.Fuse.Path)
@@ -398,6 +406,7 @@ func load(configPath string, o overrides) error {
 					}
 				}
 			},
+			stopKeeping: ts.StopKeeping,
 			recordPeers: ts.RecordPeers,
 			closeClient: func() {
 				c.Close()
@@ -446,7 +455,7 @@ func load(configPath string, o overrides) error {
 	}()
 
 	cfs.OnLastReferenceRemoved(func(hash string) {
-		if err := ts.RemoveFromHashOnly(hash); err != nil {
+		if err := ts.RemoveUnlinked(hash); err != nil {
 			log.Warn().Err(err).Str(dlog.KeyHash, hash).Msg("problem removing torrent after its last reference was deleted")
 		}
 	})
@@ -462,11 +471,6 @@ func load(configPath string, o overrides) error {
 			log.Error().Err(err).Str(dlog.KeyPath, p).Msg("the new route can't be mounted: something else is already at its path")
 		}
 	})
-
-	fusePath := "/distribyted-data/mount"
-	if conf.Fuse != nil && conf.Fuse.Path != "" {
-		fusePath = conf.Fuse.Path
-	}
 
 	startFUSEMount(mh, cfs, fusePath)
 	startWebDAVMount(conf, cfs)
@@ -490,12 +494,29 @@ func load(configPath string, o overrides) error {
 	return err
 }
 
+// keepOptions are where torrents may be saved to (torrents/setLocation). The mount and the
+// metadata aren't, even within a folder that is.
+func keepOptions(conf *config.Root, fusePath string) torrent.KeepOptions {
+	o := torrent.KeepOptions{
+		Folders: conf.Torrent.SaveFolders,
+		Routes:  config.SaveFolders(conf.Routes),
+		Edges:   filepath.Join(conf.Torrent.MetadataFolder, "kept-edges"),
+	}
+	for _, f := range []string{fusePath, conf.Torrent.MetadataFolder} {
+		if abs, err := filepath.Abs(f); err == nil {
+			o.Never = append(o.Never, abs)
+		}
+	}
+	return o
+}
+
 // shutdownPlan stops everything in an order where nothing is used once it's closed: peers are
 // saved while the client is still up, and the client, which reads and writes the stores, is
 // closed before them.
 type shutdownPlan struct {
 	unmount      func()
 	closeServers func()
+	stopKeeping  func()
 	recordPeers  func()
 	closeClient  func()
 	stores       []namedCloser
@@ -510,6 +531,8 @@ func (p shutdownPlan) run() {
 	p.unmount()
 	log.Info().Msg("closing servers...")
 	p.closeServers()
+	log.Info().Msg("pausing torrents being saved to disk...")
+	p.stopKeeping()
 	log.Info().Msg("saving the torrents' good peers...")
 	p.recordPeers()
 	log.Info().Msg("closing torrent client...")

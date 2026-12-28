@@ -21,6 +21,13 @@ type torrentService interface {
 	AddTorrentMetaInfo(r string, mi *metainfo.MetaInfo) error
 	RemoveFromHash(r, h string) error
 	RemoveFromHashOnly(h string) error
+	// RemoveWithFiles also removes the files saved to disk for it.
+	RemoveWithFiles(h string) error
+	// SetLocation saves torrents' files to a folder for good.
+	SetLocation(hashes []string, location string) error
+	// RetryKeep goes on saving a torrent that stopped, and StopKeep gives up on one.
+	RetryKeep(h string) error
+	StopKeep(h string) error
 	// FindPeers looks for a torrent's peers now.
 	FindPeers(h string) error
 	ListLinks() (map[string]string, error)

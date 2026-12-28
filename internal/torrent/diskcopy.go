@@ -1,0 +1,543 @@
+package torrent
+
+import (
+	"crypto/sha1" //nolint:gosec // what BitTorrent names its pieces by
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"sync"
+	"sync/atomic"
+)
+
+// diskCopy is a torrent's files in a folder outside the mount, or on their way there. A file is
+// written under a name of its own beside where it goes, and gets its real name once all of it
+// is there and has been read back against the piece hashes.
+type diskCopy struct {
+	hash     string // the torrent's
+	location string
+	edges    string // the folder for whole pieces that files left out share with those written
+	open     func(location string) (*os.Root, error)
+
+	mu    sync.RWMutex // never held while the disk is used: the client asks intact with its lock held
+	plan  *copyPlan    // nil until the torrent's metadata is known
+	files map[int]*copyFile
+	dirs  []string // the folders it made beneath location
+	have  []byte   // a bit for each piece written
+	bytes map[int]int64
+	bad   []atomic.Bool // pieces found not to be there after all
+}
+
+type fileStage int
+
+const (
+	stagePart   fileStage = iota
+	stageNaming           // getting its real name, which a crash can leave done or not
+	stageDone
+)
+
+// copyFile is a file of the copy. Size and ModTime are what it had when it was finished, by which
+// it's known to be the one written here.
+type copyFile struct {
+	Path    string    `json:"path"`
+	Stage   fileStage `json:"stage,omitempty"`
+	Size    int64     `json:"size,omitempty"`
+	ModTime int64     `json:"mtime,omitempty"`
+	// Kept is whether the copy was finished with it, so that giving up on adding to that copy
+	// leaves it.
+	Kept bool `json:"kept,omitempty"`
+}
+
+func (f *copyFile) is(fi os.FileInfo) bool {
+	return fi.Mode().IsRegular() && fi.Size() == f.Size && fi.ModTime().UnixNano() == f.ModTime
+}
+
+// diskCopyRecord is a diskCopy as it's saved.
+type diskCopyRecord struct {
+	Location string            `json:"location"`
+	Files    map[int]*copyFile `json:"files,omitempty"`
+	Dirs     []string          `json:"dirs,omitempty"`
+	Have     []byte            `json:"have,omitempty"`
+}
+
+func (d *diskCopy) record() *diskCopyRecord {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	r := &diskCopyRecord{Location: d.location, Files: map[int]*copyFile{}, Dirs: slices.Clone(d.dirs), Have: slices.Clone(d.have)}
+	for i, f := range d.files {
+		c := *f
+		r.Files[i] = &c
+	}
+	return r
+}
+
+// setPlan gives the copy its torrent's layout, once.
+func (d *diskCopy) setPlan(p *copyPlan) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.plan = p
+	n := len(p.hashes)
+	if len(d.have) != (n+7)/8 {
+		d.have = make([]byte, (n+7)/8)
+	}
+	d.bad = make([]atomic.Bool, n)
+	for i := range d.files {
+		if i < 0 || i >= len(p.files) {
+			delete(d.files, i)
+		}
+	}
+	d.countLocked()
+}
+
+func (d *diskCopy) planned() *copyPlan {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.plan
+}
+
+// countLocked counts each file's written bytes from the pieces.
+func (d *diskCopy) countLocked() {
+	d.bytes = map[int]int64{}
+	for i := range d.plan.hashes {
+		if d.hasLocked(i) {
+			for _, s := range d.plan.segments(i) {
+				d.bytes[s.file] += s.n
+			}
+		}
+	}
+}
+
+func (d *diskCopy) hasLocked(i int) bool { return d.have[i/8]&(1<<(i%8)) != 0 }
+
+func (d *diskCopy) has(i int) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.hasLocked(i)
+}
+
+func (d *diskCopy) setHas(i int, has bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if has {
+		d.bad[i].Store(false)
+	}
+	if d.hasLocked(i) == has {
+		return
+	}
+	d.have[i/8] ^= 1 << (i % 8)
+	for _, s := range d.plan.segments(i) {
+		if has {
+			d.bytes[s.file] += s.n
+		} else {
+			d.bytes[s.file] -= s.n
+		}
+	}
+}
+
+// file is a copy of what's known of a file, if it's part of the copy.
+func (d *diskCopy) file(i int) (copyFile, bool) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	f, ok := d.files[i]
+	if !ok {
+		return copyFile{}, false
+	}
+	return *f, true
+}
+
+func (d *diskCopy) setFile(i int, f copyFile) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.files == nil {
+		d.files = map[int]*copyFile{}
+	}
+	d.files[i] = &f
+}
+
+// numbers are the copy's files, in order.
+func (d *diskCopy) numbers() []int {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	var out []int
+	for i := range d.files {
+		out = append(out, i)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// written is how many of a file's bytes are there.
+func (d *diskCopy) written(i int) int64 {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	f, ok := d.files[i]
+	switch {
+	case !ok || d.plan == nil:
+		return 0
+	case f.Stage == stageDone:
+		return d.plan.files[i].length
+	}
+	return d.bytes[i]
+}
+
+// partPath is where a file is until it's finished: beside its real name, so that giving it that
+// is a rename, and under the torrent's hash, so that no other file is mistaken for it.
+// unwritten is how many bytes of the files being saved aren't written yet.
+func (d *diskCopy) unwritten() int64 {
+	p := d.planned()
+	if p == nil {
+		return 0
+	}
+	var n int64
+	for _, i := range d.numbers() {
+		n += p.files[i].length - d.written(i)
+	}
+	return n
+}
+
+func (d *diskCopy) partPath(i int, name string) string {
+	return path.Join(path.Dir(name), fmt.Sprintf(".distribyted-%s-%d.part", d.hash[:12], i))
+}
+
+func local(p string) string { return filepath.FromSlash(p) }
+
+// openFile opens a file of the copy for reading, wherever it is on the way to its real name.
+func (d *diskCopy) openFile(root *os.Root, i int) (*os.File, error) {
+	f, ok := d.file(i)
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	if f.Stage != stageDone {
+		part, err := root.Open(local(d.partPath(i, f.Path)))
+		if !errors.Is(err, fs.ErrNotExist) {
+			return part, err
+		}
+		// finished between asking and opening
+		if f, ok = d.file(i); !ok || f.Stage == stagePart {
+			return nil, err
+		}
+	}
+	file, err := root.Open(local(f.Path))
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := file.Stat(); err != nil || !f.is(fi) {
+		_ = file.Close()
+		return nil, fmt.Errorf("%s was changed since it was written: %w", f.Path, fs.ErrNotExist)
+	}
+	return file, nil
+}
+
+// whole reports whether every byte of the piece is in the copy's files, so that it needs no edge
+// piece.
+func (d *diskCopy) whole(segs []segment) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, s := range segs {
+		if s.file >= 0 && d.files[s.file] == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// holds reports whether any of the piece belongs in the copy's files.
+func (d *diskCopy) holds(piece int) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return slices.ContainsFunc(d.plan.segments(piece), func(s segment) bool { return d.files[s.file] != nil })
+}
+
+// readAt reads b from off in the piece, back from the disk.
+func (d *diskCopy) readAt(piece int, b []byte, off int64) (int, error) {
+	p := d.planned()
+	if off >= p.pieceSize(piece) {
+		return 0, io.EOF
+	}
+	short := int64(len(b)) > p.pieceSize(piece)-off
+	if short {
+		b = b[:p.pieceSize(piece)-off]
+	}
+	segs := p.segments(piece)
+	if err := d.readSegments(piece, segs, b, off); err != nil {
+		return 0, err
+	}
+	if short {
+		return len(b), io.EOF
+	}
+	return len(b), nil
+}
+
+func (d *diskCopy) readSegments(piece int, segs []segment, b []byte, off int64) error {
+	if !d.whole(segs) {
+		return d.readEdgeAt(piece, b, off)
+	}
+	root, err := d.open(d.location)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, s := range segs {
+		from, to := max(s.at, off), min(s.at+s.n, off+int64(len(b)))
+		if from >= to {
+			continue
+		}
+		part := b[from-off : to-off]
+		if s.file < 0 {
+			clear(part)
+			continue
+		}
+		f, err := d.openFile(root, s.file)
+		if err != nil {
+			return err
+		}
+		_, err = f.ReadAt(part, s.off+from-s.at)
+		_ = f.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// readEdgeAt reads a piece from those kept whole, which may be there from when other files were
+// chosen.
+func (d *diskCopy) readEdgeAt(piece int, b []byte, off int64) error {
+	f, err := os.Open(filepath.Join(d.edges, d.planned().hash(piece)))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.ReadAt(b, off)
+	return err
+}
+
+// good reads a piece back and checks it against its hash.
+func (d *diskCopy) good(piece int, buf []byte) bool {
+	p := d.planned()
+	b := buf[:p.pieceSize(piece)]
+	n, err := d.readAt(piece, b, 0)
+	return err == nil && n == len(b) && sha1.Sum(b) == p.hashes[piece] //nolint:gosec // as above
+}
+
+// copyPiece is a piece of a copy as the piece cache reads it.
+type copyPiece struct {
+	d *diskCopy
+	i int
+}
+
+var _ keptPiece = copyPiece{}
+
+func (c copyPiece) Size() int64 { return c.d.planned().pieceSize(c.i) }
+func (c copyPiece) Intact() bool {
+	return c.d.has(c.i) && !c.d.bad[c.i].Load()
+}
+func (c copyPiece) Distrust() { c.d.bad[c.i].Store(true) }
+
+// ReadAt distrusts a piece that can't be read, so that the client finds it gone, as if it had been
+// evicted, and downloads it again.
+func (c copyPiece) ReadAt(b []byte, off int64) (int, error) {
+	n, err := c.d.readAt(c.i, b, off)
+	if err != nil && !errors.Is(err, io.EOF) {
+		c.Distrust()
+	}
+	return n, err
+}
+
+// makeDirs makes the folders a file goes in, noting those that weren't there.
+func (d *diskCopy) makeDirs(root *os.Root, name string) error {
+	dir := path.Dir(name)
+	if dir == "." {
+		return nil
+	}
+	if err := d.makeDirs(root, dir); err != nil {
+		return err
+	}
+	err := root.Mkdir(local(dir), 0o777) // the umask decides, as for any file other apps read
+	switch {
+	case err == nil:
+		d.mu.Lock()
+		d.dirs = append(d.dirs, dir)
+		d.mu.Unlock()
+		return nil
+	case errors.Is(err, fs.ErrExist):
+		return nil
+	}
+	return err
+}
+
+// openPart opens a file's part for writing, reporting whether it had to be made.
+func (d *diskCopy) openPart(root *os.Root, i int, name string, size int64) (f *os.File, made bool, err error) {
+	part := local(d.partPath(i, name))
+	if fi, err := root.Lstat(part); err == nil {
+		if fi.Mode().IsRegular() && fi.Size() == size {
+			f, err = root.OpenFile(part, os.O_RDWR, 0)
+			return f, false, err
+		}
+		if err := root.Remove(part); err != nil {
+			return nil, false, err
+		}
+	}
+	if err := d.makeDirs(root, name); err != nil {
+		return nil, false, err
+	}
+	f, err = root.OpenFile(part, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := f.Truncate(size); err != nil {
+		_ = f.Close()
+		_ = root.Remove(part)
+		return nil, false, err
+	}
+	return f, true, nil
+}
+
+// saveEdge keeps a whole piece that a file left out shares, or it couldn't be checked, or read back
+// by the mount.
+func (d *diskCopy) saveEdge(piece int, data []byte) error {
+	if err := os.MkdirAll(d.edges, 0o750); err != nil {
+		return err
+	}
+	name := filepath.Join(d.edges, d.planned().hash(piece))
+	if err := os.WriteFile(name+".tmp", data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(name+".tmp", name)
+}
+
+// giveName gives a finished part its real name, unless there's a file there already.
+func giveName(root *os.Root, part, name string) error {
+	part, name = local(part), local(name)
+	taken := func() error {
+		return problemf(nil, "%s is already there", filepath.Base(name))
+	}
+	// a link never replaces what's there, where a rename would
+	err := root.Link(part, name)
+	if err == nil {
+		return root.Remove(part)
+	}
+	if _, serr := root.Lstat(name); serr == nil {
+		return taken()
+	} else if !errors.Is(serr, fs.ErrNotExist) {
+		return serr
+	}
+	// not every filesystem has links
+	return root.Rename(part, name)
+}
+
+// settle finds out whether a file that was getting its name when distribyted stopped got it.
+func (d *diskCopy) settle(root *os.Root, i int) error {
+	f, _ := d.file(i)
+	if f.Stage != stageNaming {
+		return nil
+	}
+	f.Stage = stagePart
+	if fi, err := root.Lstat(local(f.Path)); err == nil && f.is(fi) {
+		if err := ignoreMissing(root.Remove(local(d.partPath(i, f.Path)))); err != nil {
+			return err
+		}
+		f.Stage = stageDone
+	}
+	d.setFile(i, f)
+	return nil
+}
+
+// trim takes the copy back to the files it was finished with, and reports whether there are any.
+func (d *diskCopy) trim() (bool, error) {
+	kept := func(f copyFile) bool { return f.Kept && f.Stage == stageDone }
+	numbers := d.numbers()
+	if !slices.ContainsFunc(numbers, func(i int) bool { f, _ := d.file(i); return kept(f) }) {
+		return false, nil
+	}
+	root, err := d.open(d.location)
+	if err != nil {
+		return true, err
+	}
+	defer root.Close()
+	var errs []error
+	for _, i := range numbers {
+		f, _ := d.file(i)
+		if kept(f) {
+			continue
+		}
+		errs = append(errs, d.removeFile(root, i, removeAll))
+		d.mu.Lock()
+		delete(d.files, i)
+		d.mu.Unlock()
+	}
+	return true, errors.Join(errs...)
+}
+
+// removal is which of the files written for a torrent go when it does.
+type removal int
+
+const (
+	removeUnfinished removal = iota
+	// removeLinked is those too that have another name on the disk, which is what's left of them.
+	removeLinked
+	removeAll
+)
+
+// remove removes the copy's unfinished files and which of those written that nobody has changed
+// since, then the folders it made that are now empty.
+func (d *diskCopy) remove(which removal) error {
+	root, err := d.open(d.location)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var errs []error
+	for _, i := range d.numbers() {
+		errs = append(errs, d.removeFile(root, i, which))
+	}
+	d.mu.RLock()
+	dirs := slices.Clone(d.dirs)
+	d.mu.RUnlock()
+	slices.SortFunc(dirs, func(a, b string) int { return len(b) - len(a) })
+	for _, dir := range dirs {
+		// one that isn't empty stays
+		if fi, err := root.Lstat(local(dir)); err == nil && fi.IsDir() {
+			_ = root.Remove(local(dir))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (d *diskCopy) removeFile(root *os.Root, i int, which removal) error {
+	f, _ := d.file(i)
+	if f.Stage != stageDone {
+		if err := ignoreMissing(root.Remove(local(d.partPath(i, f.Path)))); err != nil {
+			return err
+		}
+	}
+	if f.Stage == stagePart || f.Stage == stageDone && which == removeUnfinished {
+		return nil
+	}
+	fi, err := root.Lstat(local(f.Path))
+	switch {
+	case err != nil:
+		return ignoreMissing(err)
+	case f.Stage == stageDone && which == removeLinked && !linkedElsewhere(fi):
+		return nil
+	case f.is(fi):
+		return root.Remove(local(f.Path))
+	case f.Stage == stageNaming: // someone else's, which is why it didn't get its name
+		return nil
+	}
+	return fmt.Errorf("left %s where it is: it was changed since it was written", f.Path)
+}
+
+func ignoreMissing(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}

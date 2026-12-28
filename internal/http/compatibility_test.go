@@ -19,7 +19,7 @@ func TestQBitCompatibility(t *testing.T) {
 
 	router := gin.New()
 	router.GET("/api/v2/app/version", qBitAppVersionHandler)
-	router.GET("/api/v2/torrents/info", qBitTorrentsInfoHandler(ss, "/tmp/mount"))
+	router.GET("/api/v2/torrents/info", qBitTorrentsInfoHandler(ss, nil, "/tmp/mount", nil))
 
 	// Create a dummy config for testing
 	rootConf := &config.Root{
