@@ -193,12 +193,11 @@ func qBitTorrentsCategoriesHandler(cs *categoryStore, routes []*config.Route, ss
 		cs.mu.RUnlock()
 
 		// Also add any routes that have active torrents
-		routes := ss.RoutesStats()
-		for _, r := range routes {
-			if _, exists := resp[r.Name]; !exists {
-				savePath := categoryPath(r.Name, fusePath, folders)
-				resp[r.Name] = gin.H{
-					"name":     r.Name,
+		for _, name := range ss.RouteNames() {
+			if _, exists := resp[name]; !exists {
+				savePath := categoryPath(name, fusePath, folders)
+				resp[name] = gin.H{
+					"name":     name,
 					"savePath": savePath,
 				}
 			}
@@ -515,7 +514,7 @@ func qBitTorrentsInfoHandler(ss *torrent.Stats, s keepLister, who *askers, fuseP
 			if len(wanted) > 0 && !wanted[hash] {
 				continue
 			}
-			ts, err := ss.Stats(hash)
+			ts, err := ss.BriefOf(hash)
 			if err != nil {
 				// removed between listing and reading its stats
 				continue
@@ -963,11 +962,10 @@ func qBitSyncMaindataHandler(ss *torrent.Stats, s keepLister, cs *categoryStore,
 			categories[cat] = gin.H{"name": cat, "savePath": savePath}
 		}
 		cs.mu.RUnlock()
-		routes := ss.RoutesStats()
-		for _, r := range routes {
-			if _, exists := categories[r.Name]; !exists {
-				savePath := categoryPath(r.Name, fusePath, folders)
-				categories[r.Name] = gin.H{"name": r.Name, "savePath": savePath}
+		for _, name := range ss.RouteNames() {
+			if _, exists := categories[name]; !exists {
+				savePath := categoryPath(name, fusePath, folders)
+				categories[name] = gin.H{"name": name, "savePath": savePath}
 			}
 		}
 
@@ -982,7 +980,7 @@ func qBitSyncMaindataHandler(ss *torrent.Stats, s keepLister, cs *categoryStore,
 			totalDownloadData += st.BytesReadData.Int64()
 			totalUploadData += st.BytesWrittenData.Int64()
 
-			ts, err := ss.Stats(hash)
+			ts, err := ss.BriefOf(hash)
 			if err != nil {
 				// removed between listing and reading its stats
 				continue

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anacrolix/torrent"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
@@ -259,4 +260,36 @@ func TestQBitTorrentDelete_SaysWhoseItIs(t *testing.T) {
 		send(postForm("/delete", url.Values{"hashes": {"aa"}}), by[0], by[1])
 	}
 	require.Equal(t, []string{"films", "films-4k", "shows", "", ""}, s.removedFor)
+}
+
+// countingTorrent counts how often the client is asked for all its pieces.
+type countingTorrent struct {
+	*infoTorrent
+	asked int
+}
+
+func (t *countingTorrent) PieceStateRuns() torrent.PieceStateRuns {
+	t.asked++
+	return nil
+}
+
+// Apps poll these every few seconds, and going through every piece of every torrent takes a while.
+func TestQBitTorrents_PollingLeavesThePiecesAlone(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ss := dtorrent.NewStats()
+	tor := &countingTorrent{infoTorrent: sizedTorrent(1, 0)}
+	ss.AddRoute("films")
+	ss.Add("films", tor)
+	r := gin.New()
+	s := &mockTorrentService{}
+	r.GET("/info", qBitTorrentsInfoHandler(ss, s, newAskers(), "/mnt"))
+	r.GET("/categories", qBitTorrentsCategoriesHandler(newCategoryStore(), nil, ss, "/mnt"))
+	r.GET("/maindata", qBitSyncMaindataHandler(ss, s, newCategoryStore(), nil, "/mnt"))
+	for _, p := range []string{"/info", "/info?category=films", "/categories", "/maindata"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, http.NoBody))
+		require.Equal(t, http.StatusOK, w.Code)
+		require.Contains(t, w.Body.String(), "films", p)
+	}
+	require.Zero(t, tor.asked)
 }
