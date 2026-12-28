@@ -301,7 +301,8 @@ func (r *copyRun) matches(piece int, there map[int]*os.File) bool {
 	if all {
 		return hash()
 	}
-	if !(r.k.cache.readPiece(r.plan.hash(piece), b) && hash()) && !(r.d.readEdgeAt(piece, b, 0) == nil && hash()) {
+	here := r.k.cache.readPiece(r.plan.hash(piece), b) && hash() || r.d.readEdgeAt(piece, b, 0) == nil && hash()
+	if !here {
 		return false
 	}
 	for _, s := range r.plan.segments(piece) {
