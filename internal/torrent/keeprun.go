@@ -323,7 +323,13 @@ func (r *copyRun) collect(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if !r.pt.PieceState(i).Complete {
+		st := r.pt.PieceState(i)
+		if !st.Complete {
+			if st.Ok && st.Priority == torrent.PiecePriorityNone && !st.Checking && !st.Marking {
+				// whoever else wanted it, such as a player, has gone or cancelled it for all
+				r.release(i)
+				r.todo = append([]int{i}, r.todo...)
+			}
 			continue
 		}
 		ok, err := r.write(i)
