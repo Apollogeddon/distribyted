@@ -21,7 +21,7 @@ concurrency:
 # every job asks for what it needs; the checks run the pull request's own code
 permissions: {}
 
-# Each job but changes, clients and passed calls one of forgego's pipelines, so the run page reads
+# Each job but changes, mac, clients and passed calls one of forgego's pipelines, so the run page reads
 # <pipeline> / <stage>. Pull requests run the checks (service, clients, image and website) side by side; main
 # runs version, and on a release checks the service again before the native builds and the image ship; the
 # docs site deploys from every change to main.
@@ -66,7 +66,7 @@ jobs:
   # Gitleaks, OSV-Scanner, govulncheck, forgego sync-check, go mod tidy and golangci-lint; the full tests with
   # the race detector and the build on Linux, and the short tests and the build on Windows and macOS. On a
   # pull request, and on main a release's, before it ships. A macOS runner takes minutes to start, so a pull
-  # request only waits for one when it changes something that differs there.
+  # request only waits for one when it changes something that differs there, and a release has the mac job.
   service:
     needs: [version, changes]
     if: >-
@@ -83,11 +83,48 @@ jobs:
       # Windows builds without cgo, as cgofuse loads WinFsp at run time, so its tests check the
       # build that's released
       test_windows: '{"runs_on": "windows-latest", "env": {"CGO_ENABLED": "0"}}'
-      test_macos: ${{ needs.changes.outputs.macos != 'false' && 'macos-latest' || '' }}
+      test_macos: ${{ github.event_name == 'pull_request' && needs.changes.outputs.macos != 'false' && 'macos-latest' || '' }}
       extra_test_task: test:short
     permissions:
       contents: read
       pull-requests: write # Gitleaks lists a pull request's commits
+
+  # A release's macOS tests and binary, from its start and on one runner, as each can take many minutes to come.
+  # publish attaches every forgego-native-* artifact, and ships without this one if no runner came.
+  mac:
+    needs: version
+    if: ${{ !cancelled() && needs.version.outputs.new_release_published == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # the build names the release's tag
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          # no module cache in a job that builds a release
+          cache: false
+      - run: bash .github/setup/setup.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: go tool -modfile=.forgego/task/go.mod task test:short
+        env:
+          GOFLAGS: -race
+      - run: go tool -modfile=.forgego/task/go.mod task build
+        env:
+          GOARCH: amd64
+          CGO_ENABLED: '1'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forgego-native-mac
+          path: bin
+          if-no-files-found: error
 
   # distribyted's qBittorrent API against a real client library, which the service pipeline's tests don't have
   clients:
@@ -147,10 +184,10 @@ jobs:
 
   # GoReleaser cross-compiles on Linux, which cgo can't for macOS, so each platform builds on its own
   # runner, and the binaries, LICENSE and their checksums are attached to release-please's draft before it's
-  # published, and attested after
+  # published, and attested after. macOS's comes from the mac job, whose failed tests stop it.
   publish:
-    needs: [version, service]
-    if: ${{ !cancelled() && needs.service.result == 'success' && needs.version.outputs.new_release_published == 'true' }}
+    needs: [version, service, mac]
+    if: ${{ !cancelled() && needs.service.result == 'success' && needs.mac.result != 'failure' && needs.version.outputs.new_release_published == 'true' }}
     uses: apollogeddon/forgego/.github/workflows/publish.yml@main
     with:
       tag_name: ${{ needs.version.outputs.tag_name }}
@@ -160,7 +197,6 @@ jobs:
       release_binaries: false
       native_builds: >-
         [{"runs_on": "ubuntu-latest", "name": "linux_amd64"},
-         {"runs_on": "macos-latest", "name": "mac", "env": {"GOARCH": "amd64", "CGO_ENABLED": "1"}},
          {"runs_on": "windows-latest", "name": "windows_amd64", "env": {"CGO_ENABLED": "0"}}]
       release_files: LICENSE
       attest: ${{ github.event.repository.private == false }}
