@@ -721,6 +721,7 @@ func (r *copyRun) finish() error {
 	r.j.mu.Lock()
 	old := r.j.old
 	r.j.old, r.j.finished, r.j.problem = nil, time.Now(), ""
+	r.j.forGood = r.j.forGood || slices.Contains(r.j.owners, keptByHand)
 	r.j.mu.Unlock()
 	r.k.save(r.j)
 	if old != nil {

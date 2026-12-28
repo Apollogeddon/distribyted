@@ -255,12 +255,12 @@ func TestKeeper_ADiskThatHangsHoldsUpNobodyElse(t *testing.T) {
 		close(removed)
 	}()
 	<-asked
-	require.NoError(t, k.keep(other, t.TempDir(), keptByHand))
+	require.NoError(t, k.keep(other, keepFor{location: t.TempDir(), owner: keptByHand}))
 	require.Contains(t, s.Keeps(), other)
 	require.NotContains(t, s.Keeps(), stuck)
 
 	again := make(chan error, 1)
-	go func() { again <- k.keep(stuck, t.TempDir(), keptByHand) }()
+	go func() { again <- k.keep(stuck, keepFor{location: t.TempDir(), owner: keptByHand}) }()
 	select {
 	case err := <-again:
 		require.Fail(t, "its files are still being removed", "%v", err)

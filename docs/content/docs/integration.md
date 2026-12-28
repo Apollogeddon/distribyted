@@ -86,7 +86,7 @@ Under `/api/v2`, for Radarr, Sonarr, Prowlarr and other clients of qBittorrent. 
 | `/torrents/properties` | The details of the torrent `hash`: its save path, size, pieces, peers and dates. Its seeding time counts from when it was added. |
 | `/torrents/files` | The files of the torrent `hash`. A `priority` of `0` marks one that its folder leaves out. |
 | `POST /torrents/filePrio` | Has the folder of the torrent `hash` leave out the files numbered in `id` (`0\|2\|5`) when `priority` is `0`, or list them again. A client can choose a few episodes of a season pack this way, so nothing reads the others. A file left out still opens by its path, so links to it go on working. |
-| `POST /torrents/setLocation` | Saves the files of the torrents in `hashes` (`hash1\|hash2`, or `all`) to the folder `location`: see [below](#saving-a-torrent-to-disk). |
+| `POST /torrents/setLocation` | Saves the files of the torrents in `hashes` (`hash1\|hash2`, or `all`) to the folder `location`: see [below](#saving-a-torrent-to-disk). A `location` in the mount [streams them](#streaming-one-of-them) instead. |
 | `/torrents/categories`, `POST /torrents/createCategory`, `POST /torrents/removeCategories` | Categories: one for each route, plus those a client creates. |
 | `POST /torrents/add` | Adds the magnets in `urls`, and `.torrent` files uploaded in the form under any field name, to the route named by `category` (`torrents` when it's empty). |
 | `POST /torrents/delete` | Removes the torrents in `hashes`, loaded or not, skipping any that aren't here. One from the configuration file or a watched folder can't be removed, as the next start would add it again: it answers `500` once that torrent has loaded, and is skipped before then. `deleteFiles=true` also removes the files saved to disk for them. |
@@ -115,34 +115,52 @@ It answers at once and the files follow in the background, three torrents at a t
 - **Files left out** with `torrents/filePrio` aren't written. One chosen later is added.
 - **A file gets its name** once it's complete and has been read back against the torrent's hashes. Until then it's a hidden `.part` file beside it. A file that's there already is never replaced. If it's just what the torrent holds, as when the torrent was deleted without its files, it's used as it is, and never deleted; otherwise the torrent stops with an error, and goes on by itself once the name is free.
 - **Free space is checked first.** Without room for the torrent, those being saved beside it and 1 GiB to spare, nothing is written. If something else fills the disk meanwhile, it stops with 512 MiB left, keeps what's written, and goes on by itself once there's room.
-- **To stop,** set the location back to the torrent's `save_path` in the mount. What was written is removed and the torrent goes on streaming. One that's finished stays where it is, and this answers `409`.
+- **To stop,** set the location back to the mount, or to the torrent's folder in it. What was written is removed and the torrent goes on streaming. One that's finished stays where it is, and this answers `409`.
 - **Deleting the torrent** leaves the files, unless `deleteFiles=true`. That removes only the files distribyted wrote and nobody has changed since. A new date alone, which Radarr and Sonarr can give the files they import, is no change: the file is checked against the torrent's hashes. When the last link to the torrent in the mount is deleted, a saved file goes too if it has a hard link elsewhere, such as the one Radarr or Sonarr makes when it imports: your library keeps the file, and deleting it there frees the space.
 
 The answers are qBittorrent's: `400` without a `location`, `403` for a folder that can't be written to or isn't in `save_folders`, and `409` for one that can't be created. Setting another location once it's finished moves the files there, by copying, so it needs the room for both until it's done. Only torrents with version 1 hashes can be saved.
 
 ### Saving everything in a category
 
-Give a route a `save_folder` and it's a category for ordinary downloads, so one distribyted can both stream and download for Radarr and Sonarr:
+Give a route a `save_folder` and it's a category for ordinary downloads. Radarr and Sonarr each need only one qBittorrent client and one category, for what they download and what they [stream](#streaming-one-of-them):
 
 ```yaml
 torrent:
   save_folders:
     - /media/downloads
 routes:
-  - name: films-stream
   - name: films
-    save_folder: /media/downloads/films
+    save_folder: /media/downloads
+  - name: shows
+    save_folder: /media/downloads
 ```
 
-Add it to Radarr or Sonarr as a second qBittorrent client with this category, and turn on **Remove Completed** for it. Put the folder on the same disk as the library, so that importing takes no time or space.
+Set the client's category to the route's name, and turn on **Remove Completed** for it. Put the folder on the same disk as the library, so that importing takes no time or space.
 
 - **A torrent is finished once it's all there.** Until then it's `queuedDL`, `downloading`, or `stalledDL` with nobody to get it from. Then it's `pausedUP` with its seeding limit reached, so Radarr and Sonarr import it, then remove it with its files.
-- **It never streams instead.** While the folder is missing or can't be written to, adding a torrent fails.
+- **It never streams unless it's told to.** While the folder is missing or can't be written to, adding a torrent fails.
 - **Only what's added from then on is saved.** Torrents already in the route go on streaming, and a file that was moved into a library isn't downloaded again at the next start.
 - **The same torrent can also be in a route that streams.** Deleting it through the API then removes only the download, and deleting the stream from the mount leaves the download.
 - **Several routes can share one folder,** and `setLocation` can save there too. Files stay until nothing wants them any longer: a torrent in two such routes is deleted only from the one whose category the app lists, and one that was also saved with `setLocation` stays saved. Meanwhile its seeding limit isn't reached, so Radarr and Sonarr link or copy its files instead of moving them, and leave the torrent to you.
 - **A torrent that's saved somewhere else already** isn't moved or downloaded again. It shows up as finished, with `save_path` where it is, so the app needs to be able to read that folder.
-- **To stop one,** delete the torrent.
+- **A torrent that's added again while it streams** is saved after all. As links in a library may still lead to the stream, its seeding limit isn't reached: Radarr and Sonarr link or copy its files, and leave the torrent.
+- **To stop one,** delete the torrent, or stream it.
+
+#### Streaming one of them
+
+To stream a torrent instead, set its location to the mount, or to its route's folder in it:
+
+```bash
+curl -b cookies.txt http://localhost:4444/api/v2/torrents/setLocation \
+  --data-urlencode "hashes=<hash>" --data-urlencode "location=/distribyted-data/mount/films"
+```
+
+- **At any time.** It works as the torrent is being added, before its metadata is there, while it's being saved and once it's finished. Asking again changes nothing.
+- **It's then like any other stream:** `uploading`, with `save_path` in the mount, also after a restart. Nothing takes it for a finished download, so your app has to import or link it from the mount itself.
+- **The files distribyted wrote for it are removed.** A hard link to them in a library stays, as do files that were there before, and those another route still wants. If Radarr or Sonarr could be importing a finished download at that moment, stop that first.
+- **One that was saved for good** with `setLocation` stays once it's finished, and this answers `409`. So does a finished one from before distribyted recorded who a torrent was saved for.
+- **To save it after all,** set its location to a folder, which can be the route's own. It stays `uploading` then, so Radarr and Sonarr don't remove it.
+- **In several categories,** the route's folder says which of them is to stream it. The mount itself is the category that the app lists, or all of them if that isn't clear.
 
 ## Health Checks (Docker, Kubernetes)
 

@@ -323,7 +323,9 @@ func newQBitTorrent(t fs.Torrent, ts *torrent.TorrentStats, category, fusePath s
 		qbt.Upspeed = int64(float64(ts.UploadedBytes) / ts.TimePassed)
 	}
 	k, kept := keeps[ts.Hash]
-	saves := kept && k.From == "" && slices.Contains(k.Routes, category)
+	saves := kept && slices.Contains(k.Routes, category)
+	kept = saves || kept && k.ByHand // else it streams here, and only another route saves it
+	saves = saves && k.From == ""
 	if saves {
 		qbt.SavePath, qbt.ContentPath = k.Location, filepath.Join(k.Location, name)
 	}
@@ -845,9 +847,9 @@ func addAll(adds []func() error) (succeeded int, firstErr error) {
 }
 
 // qBitTorrentsSetLocationHandler saves torrents' files to a folder for good, where qBittorrent
-// would move them there. It answers as qBittorrent 4.3.5 does: hashes it doesn't have are
-// skipped, and the files follow in the background.
-func qBitTorrentsSetLocationHandler(ss *torrent.Stats, s torrentService, fusePath string) gin.HandlerFunc {
+// would move them there, or has them stream when that's in the mount. It answers as qBittorrent
+// 4.3.5 does: hashes it doesn't have are skipped, and the files follow in the background.
+func qBitTorrentsSetLocationHandler(s torrentService, who *askers, fusePath string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var missing []string
 		for _, key := range []string{"hashes", "location"} {
@@ -865,7 +867,7 @@ func qBitTorrentsSetLocationHandler(ss *torrent.Stats, s torrentService, fusePat
 			return
 		}
 		hashes := strings.FieldsFunc(strings.ToLower(c.PostForm("hashes")), func(r rune) bool { return r == '|' })
-		others, err := stopSaving(ss, s, fusePath, hashes, location)
+		others, err := stream(s, fusePath, who.category(c), hashes, location)
 		if err == nil && (len(others) > 0 || len(hashes) == 0) {
 			err = s.SetLocation(others, location)
 		}
@@ -876,7 +878,7 @@ func qBitTorrentsSetLocationHandler(ss *torrent.Stats, s torrentService, fusePat
 			return
 		case errors.Is(err, torrent.ErrSaveFolder), errors.Is(err, torrent.ErrSaveNotWritable):
 			status = http.StatusForbidden
-		case errors.Is(err, torrent.ErrSaveMake), errors.Is(err, errSaved), errors.Is(err, torrent.ErrSaveRoute):
+		case errors.Is(err, torrent.ErrSaveMake), errors.Is(err, torrent.ErrSaved):
 			status = http.StatusConflict
 		}
 		log.Warn().Err(err).Str("location", location).Msg("torrents weren't saved to the folder asked for via qBit API")
@@ -885,30 +887,24 @@ func qBitTorrentsSetLocationHandler(ss *torrent.Stats, s torrentService, fusePat
 	}
 }
 
-var errSaved = errors.New("the torrent is saved to disk already, and its files stay there")
-
-// stopSaving stops saving the torrents that location is the place in the mount of, as that's where
-// an app that changes its mind has qBittorrent move them back to, and returns the others.
-func stopSaving(ss *torrent.Stats, s torrentService, fusePath string, hashes []string, location string) (others []string, err error) {
-	at := path.Clean(filepath.ToSlash(location))
-	keeps := s.Keeps()
+// stream has the torrents stream that location is the place in the mount of, which is where an app has
+// qBittorrent move one it doesn't want saved, and returns the others.
+func stream(s torrentService, mount, category string, hashes []string, location string) (others []string, err error) {
+	at, mount := path.Clean(filepath.ToSlash(location)), path.Clean(filepath.ToSlash(mount))
 	for _, h := range hashes {
-		in := path.Clean(filepath.ToSlash(fusePath))
-		if route := ss.GetRouteFromHash(h); route != "" {
-			in = path.Join(in, route)
-		}
-		if at != in {
+		routes := s.RoutesOf(h)
+		i := slices.IndexFunc(routes, func(r string) bool { return at == path.Join(mount, r) })
+		var route string
+		switch {
+		case i >= 0:
+			route = routes[i]
+		case at != mount || len(routes) == 0:
 			others = append(others, h)
 			continue
+		case slices.Contains(routes, category):
+			route = category
 		}
-		k, ok := keeps[h]
-		if !ok {
-			continue // it's there
-		}
-		if k.State == torrent.KeepDone {
-			return nil, errSaved
-		}
-		if err := s.StopKeep(h); err != nil && !errors.Is(err, torrent.ErrTorrentNotFound) {
+		if err := s.Stream(h, route); err != nil {
 			return nil, err
 		}
 	}

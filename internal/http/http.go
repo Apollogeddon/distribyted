@@ -202,7 +202,7 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		qbit.POST("/torrents/resume", qBitTorrentsMockHandler)
 		qbit.Any("/sync/maindata", qBitSyncMaindataHandler(ss, s, cs, conf.Routes, fusePath))
 		qbit.POST("/torrents/add", qBitTorrentsAddHandler(s))
-		qbit.POST("/torrents/setLocation", qBitTorrentsSetLocationHandler(ss, s, fusePath))
+		qbit.POST("/torrents/setLocation", qBitTorrentsSetLocationHandler(s, who, fusePath))
 		qbit.POST("/torrents/delete", qBitTorrentsDeleteHandler(s, who))
 	}
 

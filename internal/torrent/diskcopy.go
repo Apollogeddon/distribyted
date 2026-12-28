@@ -614,11 +614,16 @@ func (d *diskCopy) settle(root *os.Root, i int) error {
 	return nil
 }
 
+// finished reports whether it's one of the files its copy was finished with.
+func (f copyFile) finished() bool { return f.Kept && f.Stage == stageDone }
+
+func (d *diskCopy) keptAny() bool {
+	return slices.ContainsFunc(d.numbers(), func(i int) bool { f, _ := d.file(i); return f.finished() })
+}
+
 // trim takes the copy back to the files it was finished with, and reports whether there are any.
 func (d *diskCopy) trim() (bool, error) {
-	kept := func(f copyFile) bool { return f.Kept && f.Stage == stageDone }
-	numbers := d.numbers()
-	if !slices.ContainsFunc(numbers, func(i int) bool { f, _ := d.file(i); return kept(f) }) {
+	if !d.keptAny() {
 		return false, nil
 	}
 	root, err := d.open(d.location)
@@ -627,9 +632,9 @@ func (d *diskCopy) trim() (bool, error) {
 	}
 	defer root.Close()
 	var errs []error
-	for _, i := range numbers {
+	for _, i := range d.numbers() {
 		f, _ := d.file(i)
-		if kept(f) {
+		if f.finished() {
 			continue
 		}
 		errs = append(errs, d.removeFile(root, i, removeAll))

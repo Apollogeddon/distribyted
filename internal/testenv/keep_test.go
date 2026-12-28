@@ -221,7 +221,12 @@ func (e *keepEnv) requireFile(name string, content []byte) {
 
 func (e *keepEnv) requireStreams(p string, content []byte) {
 	e.t.Helper()
-	f, err := e.app.FS.Open(path.Join("/", keepRoute, p))
+	e.requireStreamsFrom(path.Join("/", keepRoute, p), content)
+}
+
+func (e *keepEnv) requireStreamsFrom(p string, content []byte) {
+	e.t.Helper()
+	f, err := e.app.FS.Open(p)
 	require.NoError(e.t, err)
 	defer f.Close()
 	b := make([]byte, len(content))

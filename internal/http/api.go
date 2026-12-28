@@ -28,6 +28,10 @@ type torrentService interface {
 	// RetryKeep goes on saving a torrent that stopped, and StopKeep gives up on one.
 	RetryKeep(h string) error
 	StopKeep(h string) error
+	// Stream has a torrent that route saves, or any with "", stream instead.
+	Stream(h, route string) error
+	// RoutesOf are the routes a torrent is in, or being added to.
+	RoutesOf(h string) []string
 	// FindPeers looks for a torrent's peers now.
 	FindPeers(h string) error
 	ListLinks() (map[string]string, error)

@@ -47,6 +47,26 @@ func (e *keepEnv) waitIn(route, state string) keepInfo {
 	return keepInfo{}
 }
 
+// editRecords changes what's recorded of each torrent that's saved, once stopped, and returns how many
+// there are.
+func (e *keepEnv) editRecords(edit func(map[string]json.RawMessage)) int {
+	e.t.Helper()
+	db, err := loader.NewDB(filepath.Join(e.dir, "magnetdb"))
+	require.NoError(e.t, err)
+	records, err := db.ListKeeps()
+	require.NoError(e.t, err)
+	for h, b := range records {
+		var r map[string]json.RawMessage
+		require.NoError(e.t, json.Unmarshal(b, &r))
+		edit(r)
+		b, err = json.Marshal(r)
+		require.NoError(e.t, err)
+		require.NoError(e.t, db.SaveKeep(h, b))
+	}
+	require.NoError(e.t, db.Close())
+	return len(records)
+}
+
 // removeAs deletes a torrent with its files as an app that has its downloads in one category does.
 func (e *keepEnv) removeAs(category, hash string) {
 	e.t.Helper()
@@ -187,22 +207,11 @@ func TestSaveShared_RecordsWithoutOwners(t *testing.T) {
 	e.waitState(good, "uploading")
 	e.stop()
 
-	db, err := loader.NewDB(filepath.Join(e.dir, "magnetdb"))
-	require.NoError(t, err)
-	records, err := db.ListKeeps()
-	require.NoError(t, err)
-	require.Len(t, records, 2)
-	for h, b := range records {
-		var r map[string]json.RawMessage
-		require.NoError(t, json.Unmarshal(b, &r))
+	require.Equal(t, 2, e.editRecords(func(r map[string]json.RawMessage) {
 		require.Contains(t, r, "owners")
 		delete(r, "owners")
-		b, err = json.Marshal(r)
-		require.NoError(t, err)
-		b = regexp.MustCompile(`,"inode":\d+`).ReplaceAll(b, nil) // nor were these
-		require.NoError(t, db.SaveKeep(h, b))
-	}
-	require.NoError(t, db.Close())
+		r["copy"] = regexp.MustCompile(`,"inode":\d+`).ReplaceAll(r["copy"], nil) // nor were these
+	}))
 
 	e.start()
 	require.InDelta(t, 0, e.waitIn(saveRoute, "pausedUP").RatioLimit, 0)
@@ -214,7 +223,7 @@ func TestSaveShared_RecordsWithoutOwners(t *testing.T) {
 	require.InDelta(t, -2, e.waitIn(saveRoute, "pausedUP").RatioLimit, 0)
 	e.removeAs(saveRoute, good)
 	e.requireFile("library/Other/film.mkv", kept)
-	_, err = os.Stat(filepath.Join(e.folder, "done", "Film"))
+	_, err := os.Stat(filepath.Join(e.folder, "done", "Film"))
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 

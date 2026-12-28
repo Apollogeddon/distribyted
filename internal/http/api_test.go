@@ -40,6 +40,8 @@ type mockTorrentService struct {
 	removeWithFilesFunc    func(h string) error
 	removedFor             []string // the routes RemoveFor was given
 	retried, stopped       []string
+	streamed               []string
+	routes                 map[string][]string
 }
 
 func (m *mockTorrentService) SetLocation(hashes []string, location string) error {
@@ -63,6 +65,13 @@ func (m *mockTorrentService) StopKeep(h string) error {
 	m.stopped = append(m.stopped, h)
 	return nil
 }
+
+func (m *mockTorrentService) Stream(h, route string) error {
+	m.streamed = append(m.streamed, h+" "+route)
+	return nil
+}
+
+func (m *mockTorrentService) RoutesOf(h string) []string { return m.routes[h] }
 
 func (m *mockTorrentService) FindPeers(h string) error {
 	return m.findPeersFunc(h)

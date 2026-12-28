@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Apollogeddon/distribyted/internal/config"
@@ -159,6 +160,7 @@ type pendingAdd struct {
 	// watched folder isn't, so it can't be removed: the next start would add it again.
 	kept    bool
 	removed chan struct{} // closed when it's removed
+	stream  atomic.Bool   // it's to stream, whatever its route does (Stream)
 }
 
 func (p *pendingAdd) isRemoved() bool {
@@ -480,17 +482,19 @@ func (s *Service) unsave(route, hash string, which removal) {
 	if s.keeper == nil {
 		return
 	}
-	s.keeper.routeLeft(hash, route, func() []string {
-		s.adds.Lock()
-		defer s.adds.Unlock()
-		in := s.s.GetRoutesFromHash(hash)
-		for _, p := range s.adding[hash] {
-			if !p.isRemoved() {
-				in = append(in, p.route)
-			}
+	s.keeper.routeLeft(hash, route, func() []string { return s.routesOf(hash) }, which)
+}
+
+func (s *Service) routesOf(hash string) []string {
+	s.adds.Lock()
+	defer s.adds.Unlock()
+	in := s.s.GetRoutesFromHash(hash)
+	for _, p := range s.adding[hash] {
+		if !p.isRemoved() {
+			in = append(in, p.route)
 		}
-		return in
-	}, which)
+	}
+	return in
 }
 
 // Loading is how the torrents Load started adding are doing.
@@ -806,7 +810,7 @@ func (s *Service) addTorrent(p *pendingAdd, add func() (fs.Torrent, error), stor
 	}
 	// before it's in the route, where nothing may take it for one that streams
 	if store != nil {
-		if err := s.saveInRoute(r, hash); err != nil {
+		if err := s.saveInRoute(p, hash); err != nil {
 			s.giveUp(p, t)
 			return err
 		}
