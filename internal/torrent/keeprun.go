@@ -37,6 +37,8 @@ const (
 	keepSweepEvery = 500 * time.Millisecond
 	// keepStall is how long one that gets nothing goes before another has its turn.
 	keepStall = 5 * time.Minute
+	// keepStallAlone is that for one with nobody to get it from.
+	keepStallAlone = time.Minute
 	// keepRoomEvery is how often to look whether there's space again for those that ran out.
 	keepRoomEvery = 10 * time.Second
 	// keepFullWait is how long to wait when a write failed for want of space, however much there seems
@@ -440,7 +442,7 @@ func (r *copyRun) fetch(ctx context.Context) error {
 		if len(r.asked) > 0 {
 			r.k.s.offerPeers(r.t)
 		}
-		if time.Since(r.progressAt) > keepStall && r.k.othersWait() {
+		if time.Since(r.progressAt) > stallFor(r.t.Stats().ActivePeers) && r.k.othersWait() {
 			return errKeepTurn
 		}
 		select {
@@ -450,6 +452,13 @@ func (r *copyRun) fetch(ctx context.Context) error {
 		}
 	}
 	return r.sync()
+}
+
+func stallFor(peers int) time.Duration {
+	if peers == 0 {
+		return keepStallAlone
+	}
+	return keepStall
 }
 
 // collect writes the pieces asked for that have come.

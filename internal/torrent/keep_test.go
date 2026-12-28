@@ -271,3 +271,31 @@ func TestKeeper_ADiskThatHangsHoldsUpNobodyElse(t *testing.T) {
 	require.NoError(t, <-again)
 	require.Contains(t, s.Keeps(), stuck)
 }
+
+// Torrents that nobody has mustn't keep one that was just added waiting for each to have its turn.
+func TestKeeper_NewOnesGoBeforeThoseThatHadATurn(t *testing.T) {
+	stats := NewStats()
+	s := NewService(nil, &MockLoaderAdder{}, stats, nil, 1, 1, false, false, NewTimings())
+	t.Cleanup(s.cancel)
+	k := &keeper{s: s, jobs: map[string]*keepJob{}, running: map[*keepJob]*keepRunning{}}
+	stats.AddRoute("films")
+	add := func(n byte, tried bool) *keepJob {
+		tor := &mockTorrent{hash: metainfo.Hash{n}, info: keepInfo([]byte("film"), 10, metainfo.FileInfo{Path: []string{"a"}, Length: 4})}
+		stats.Add("films", tor)
+		hash := tor.hash.HexString()
+		j := &keepJob{hash: hash, cur: k.newCopy(hash, t.TempDir()), tried: tried}
+		k.jobs[hash], k.order = j, append(k.order, hash)
+		return j
+	}
+	first := add(1, true)
+	add(2, true)
+	added := add(3, false)
+	j, _ := k.next()
+	require.Same(t, added, j)
+	k.running[added] = &keepRunning{}
+	j, tor := k.next()
+	require.Same(t, first, j)
+	require.Equal(t, first.hash, tor.InfoHash().HexString())
+
+	require.Less(t, stallFor(0), stallFor(1))
+}

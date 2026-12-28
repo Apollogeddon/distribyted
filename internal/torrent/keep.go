@@ -147,6 +147,7 @@ type keepJob struct {
 	taken    *takenName // stopped as something has one of its names, so it can go on without it
 	finished time.Time
 	held     bool // being changed, so it mustn't start
+	tried    bool // had a turn since the start
 	// owners are the routes it's saved for, and keptByHand for SetLocation. It's nil for one saved
 	// before they were recorded, which its folder has to tell.
 	owners []string
@@ -1009,7 +1010,8 @@ func (k *keeper) others(d *diskCopy, name string) bool {
 	return false
 }
 
-// next is the first job that can go on, after those that had their turn.
+// next is the first job that can go on: those that had no turn yet come first, as nobody may have any
+// of the others, however many they are, and then those whose turn was longest ago.
 func (k *keeper) next() (*keepJob, dfs.Torrent) {
 	k.mu.Lock()
 	jobs := make([]*keepJob, 0, len(k.order))
@@ -1020,6 +1022,7 @@ func (k *keeper) next() (*keepJob, dfs.Torrent) {
 	}
 	k.mu.Unlock()
 	here := k.s.s.GetAllTorrents()
+	var again *keepJob
 	for _, j := range jobs {
 		t := here[j.hash]
 		if t == nil || t.Info() == nil {
@@ -1028,11 +1031,26 @@ func (k *keeper) next() (*keepJob, dfs.Torrent) {
 		if j.copy().planned() == nil && j.runnable(true) {
 			k.plan(j, t.Info())
 		}
-		if j.runnable(false) {
+		if !j.runnable(false) {
+			continue
+		}
+		if !j.hadTurn() {
 			return j, t
 		}
+		if again == nil {
+			again = j
+		}
 	}
-	return nil, nil
+	if again == nil {
+		return nil, nil
+	}
+	return again, here[again.hash]
+}
+
+func (j *keepJob) hadTurn() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.tried
 }
 
 // runnable reports whether a job can go on. With layout, a finished one counts too, which still
@@ -1127,6 +1145,9 @@ func (k *keeper) work() {
 			cancel()
 			continue
 		}
+		j.mu.Lock()
+		j.tried = true
+		j.mu.Unlock()
 		runs.Go(func() {
 			if err := k.run(ctx, j, t); err != nil && ctx.Err() == nil && !errors.Is(err, errKeepTurn) {
 				k.fail(j, err)
