@@ -1,0 +1,57 @@
+package torrent
+
+import (
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/anacrolix/torrent"
+	"github.com/stretchr/testify/require"
+)
+
+// silentPieces are pieces that never come.
+type silentPieces struct{ asked int }
+
+func (*silentPieces) PieceState(int) (st torrent.PieceState) {
+	st.Ok = true
+	st.Priority = torrent.PiecePriorityNormal
+	return st
+}
+func (*silentPieces) Piece(int) torrent.Piece   { panic("not asked about") }
+func (p *silentPieces) DownloadPieces(int, int) { p.asked++ }
+func (*silentPieces) CancelPieces(int, int)     {}
+
+// One that holds back for someone watching keeps its turn, as whichever had it next would hold back too.
+func TestKeeper_HoldingBackForPlaybackDoesNotLoseATurn(t *testing.T) {
+	s := NewService(nil, &MockLoaderAdder{}, NewStats(), nil, 1, 1, false, false, NewTimings()) // outside, as its workers go on
+	t.Cleanup(s.cancel)
+	synctest.Test(t, func(t *testing.T) {
+		content := []byte("0123456789else")
+		d, _ := newTestCopy(t, content)
+		start := time.Now()
+		watching := func() (playing, hungry bool) {
+			short := time.Since(start) < time.Hour
+			return short, short
+		}
+		k := &keeper{s: s, jobs: map[string]*keepJob{}, running: map[*keepJob]*keepRunning{}, playback: watching}
+		for _, hash := range []string{"a", "b", "c", "waits"} {
+			j := &keepJob{hash: hash, cur: d}
+			if k.jobs[hash] = j; hash != "waits" {
+				k.running[j] = &keepRunning{}
+			}
+		}
+		require.True(t, k.othersWait())
+		stats := torrent.TorrentStats{}
+		stats.ActivePeers = 1
+		r := &copyRun{
+			k: k, j: k.jobs["a"], d: d, plan: d.planned(), pt: &silentPieces{}, buf: make([]byte, 10),
+			t:    &mockTorrent{info: keepInfo(content, 10), stats: stats},
+			todo: []int{0, 1}, asked: map[int]askedPiece{}, hashes: map[string]bool{},
+		}
+
+		require.ErrorIs(t, r.fetch(t.Context()), errKeepTurn)
+		took := time.Since(start)
+		require.Greater(t, took, time.Hour, "it lost its turn while someone watching ran short")
+		require.InDelta(t, (keepStall + keepBackOff).Seconds(), (took - time.Hour).Seconds(), 1, "one that gets nothing goes on for too long")
+	})
+}
