@@ -1346,3 +1346,58 @@ func TestTorrentFileHandle_NoProbeReadahead(t *testing.T) {
 	require.NotNil(t, h.load())
 	require.Equal(t, int64(16<<20), fake.readaheadSet)
 }
+
+// addNamed adds a torrent of the files at paths, whose piece hashes, and so its own, depend on seed.
+func addNamed(t *testing.T, seed byte, paths ...string) Torrent {
+	t.Helper()
+	info := metainfo.Info{Name: "Signal Hill", PieceLength: 1 << 14, Pieces: bytes.Repeat([]byte{seed}, 20*len(paths))}
+	for _, p := range paths {
+		info.Files = append(info.Files, metainfo.FileInfo{Path: []string{p}, Length: 1 << 14})
+	}
+	b, err := bencode.Marshal(info)
+	require.NoError(t, err)
+	to, err := Cli.AddTorrent(&metainfo.MetaInfo{InfoBytes: b})
+	require.NoError(t, err)
+	t.Cleanup(to.Drop)
+	return TorrentWrapper{to}
+}
+
+// Two torrents with files of the same name: the first one's show, and the second's take their
+// place when the first is removed, rather than being missing until a restart.
+func TestTorrentFS_FilesOfTheSameName(t *testing.T) {
+	first := addNamed(t, 1, "e1.mkv", "e2.mkv", "extras.zip")
+	second := addNamed(t, 2, "e1.mkv", "e2.mkv", "e3.mkv", "extras.zip")
+	tfs := NewTorrent(5, false)
+	var logs bytes.Buffer
+	tfs.log = zerolog.New(&logs)
+	has := func(name string, want Torrent) {
+		t.Helper()
+		f, ok := tfs.s.Owned("/Signal Hill/" + name)
+		require.True(t, ok, name)
+		require.True(t, f.MatchHash(want.InfoHash().HexString()), name)
+	}
+
+	tfs.AddTorrent(first)
+	tfs.AddTorrent(first)
+	require.Empty(t, logs.String(), "adding the same torrent again is nothing to report")
+
+	tfs.AddTorrent(second)
+	require.Equal(t, 1, strings.Count(logs.String(), "\n"), logs.String())
+	require.Contains(t, logs.String(), `"files":3`)
+	has("e1.mkv", first)
+	has("extras.zip", first)
+	has("e3.mkv", second)
+
+	tfs.RemoveTorrent(first.InfoHash().HexString())
+	for _, name := range []string{"e1.mkv", "e2.mkv", "e3.mkv", "extras.zip"} {
+		has(name, second)
+	}
+	require.Empty(t, tfs.hidden)
+
+	// a hidden torrent that's removed itself doesn't come back with the other's removal
+	tfs.AddTorrent(first)
+	tfs.RemoveTorrent(first.InfoHash().HexString())
+	tfs.RemoveTorrent(second.InfoHash().HexString())
+	_, ok := tfs.s.Owned("/Signal Hill/e1.mkv")
+	require.False(t, ok)
+}

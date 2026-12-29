@@ -782,7 +782,10 @@ func (s *Service) addTorrent(p *pendingAdd, add func() (fs.Torrent, error), stor
 		select {
 		case <-time.After(time.Duration(s.addTimeout) * time.Second):
 			s.log.Warn().Str(dlog.KeyHash, hash).Msg("timeout getting torrent info")
-			if !s.continueWhenAddTimeout {
+			// one the database already has goes on waiting: left out, it would be tried at every
+			// start, yet no app could see it to remove it
+			stored := p.kept && store == nil
+			if !s.continueWhenAddTimeout && !stored {
 				// the add failed, so the torrent mustn't stay in the client fetching
 				// metadata, unless another route has it or wants it
 				s.giveUp(p, t)
