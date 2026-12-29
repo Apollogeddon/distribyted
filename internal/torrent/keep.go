@@ -112,6 +112,8 @@ type keeper struct {
 	opts  KeepOptions
 	free  func(dir string) (int64, bool)
 	sync  func(*os.File) error
+	// playback is whether anything is being watched, and whether any of it is short of data
+	playback func() (playing, hungry bool)
 
 	// ops is held while a job is changed from outside its run
 	ops sync.Mutex
@@ -190,7 +192,7 @@ type keepRecord struct {
 func (s *Service) KeepCopies(cache *PieceCache, opts KeepOptions) error {
 	ctx, cancel := context.WithCancel(s.ctx)
 	k := &keeper{
-		s: s, cache: cache, opts: opts, free: freeSpace, sync: (*os.File).Sync, jobs: map[string]*keepJob{},
+		s: s, cache: cache, opts: opts, free: freeSpace, sync: (*os.File).Sync, playback: dfs.Playback, jobs: map[string]*keepJob{},
 		removing: map[string]chan struct{}{},
 		running:  map[*keepJob]*keepRunning{},
 		wake:     make(chan struct{}, 1), ctx: ctx, cancel: cancel, done: make(chan struct{}),

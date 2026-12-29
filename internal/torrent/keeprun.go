@@ -36,7 +36,8 @@ const (
 	// keepSweepEvery is how often the cache is looked through for pieces still to be written,
 	// before it evicts them.
 	keepSweepEvery = 500 * time.Millisecond
-	// keepStall is how long one that gets nothing goes before another has its turn.
+	// keepStall is how long one that gets nothing goes before another has its turn. Holding back for
+	// someone watching doesn't count: any other would have to as well.
 	keepStall = 5 * time.Minute
 	// keepStallAlone is that for one with nobody to get it from.
 	keepStallAlone = time.Minute
@@ -425,6 +426,7 @@ func (r *copyRun) fetch(ctx context.Context) error {
 	r.savedAt, r.progressAt = time.Now(), time.Now()
 	r.sweptAt = time.Time{}
 	for len(r.todo) > 0 || len(r.asked) > 0 {
+		began := time.Now()
 		if err := r.collect(ctx); err != nil {
 			return err
 		}
@@ -456,9 +458,15 @@ func (r *copyRun) fetch(ctx context.Context) error {
 			return ctx.Err()
 		case <-tick.C:
 		}
+		if r.holdsBack() {
+			r.progressAt = r.progressAt.Add(time.Since(began))
+		}
 	}
 	return r.sync()
 }
+
+// holdsBack reports whether nothing is asked for, as someone watching ran short.
+func (r *copyRun) holdsBack() bool { return time.Since(r.hungryAt) < keepBackOff }
 
 func stallFor(peers int) time.Duration {
 	if peers == 0 {
@@ -533,14 +541,14 @@ func (r *copyRun) ask(ctx context.Context) error {
 		// the client asks for no more than the cache holds, even of what doesn't go there
 		window = min(window, capacity/(4*keepAtOnce))
 	}
-	playing, hungry := dfs.Playback()
+	playing, hungry := r.k.playback()
 	if hungry {
 		r.hungryAt = time.Now()
 	}
 	if playing {
 		pieces = 1
 	}
-	if time.Since(r.hungryAt) < keepBackOff {
+	if r.holdsBack() {
 		pieces = 0
 	}
 	for i := range r.asked {
@@ -672,7 +680,7 @@ func (r *copyRun) check(ctx context.Context) (wrong int, err error) {
 // yield waits while someone playing is short of data: the disk is theirs first, too.
 func (r *copyRun) yield(ctx context.Context) error {
 	for {
-		if _, hungry := dfs.Playback(); !hungry {
+		if _, hungry := r.k.playback(); !hungry {
 			return ctx.Err()
 		}
 		select {
