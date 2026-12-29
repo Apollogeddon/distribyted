@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.2](https://github.com/Apollogeddon/distribyted/compare/v1.10.1...v1.10.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* Show every torrent's files, and list one whose metadata hasn't come ([#229](https://github.com/Apollogeddon/distribyted/issues/229)) ([0656b8e](https://github.com/Apollogeddon/distribyted/commit/0656b8e60243b74a0dc7a34ede8926a8c83d0ff8))
+
 ## [1.10.1](https://github.com/Apollogeddon/distribyted/compare/v1.10.0...v1.10.1) (2026-12-29)
 
 
