@@ -28,6 +28,7 @@ type removeFixture struct {
 	svc     *Service
 	stats   *Stats
 	removed []string
+	refuses error // what the client says to a magnet, if it doesn't take it
 }
 
 func newRemoveFixture(t *testing.T, addTimeout int, loaders ...loader.Loader) *removeFixture {
@@ -36,7 +37,7 @@ func newRemoveFixture(t *testing.T, addTimeout int, loaders ...loader.Loader) *r
 	require.NoError(t, err)
 	f := &removeFixture{db: db, stats: NewStats(), t: &mockTorrent{hash: metainfo.NewHashFromHex(removeHash), gotInfo: make(chan struct{})}}
 	client := &mockTorrentClient{
-		addMagnetFunc:          func(string) (fs.Torrent, error) { return f.t, nil },
+		addMagnetFunc:          func(string) (fs.Torrent, error) { return f.t, f.refuses },
 		addTorrentFromFileFunc: func(string) (fs.Torrent, error) { return f.t, nil },
 		torrentFunc:            func(metainfo.Hash) (fs.Torrent, bool) { return f.t, true },
 	}
@@ -81,18 +82,29 @@ func TestRemove_StillLoading(t *testing.T) {
 }
 
 func TestRemove_DidNotLoad(t *testing.T) {
-	f := newRemoveFixture(t, 0)
-	require.NoError(t, f.db.AddMagnet("films", removeMagnet))
-	require.NoError(t, f.db.AddMagnet("shows", removeMagnet))
-	_, err := f.svc.Load()
-	require.NoError(t, err)
-	f.svc.loadWg.Wait()
-	require.Equal(t, 1, f.svc.Loading().Failed)
+	for name, tc := range map[string]struct {
+		refuses error
+		failed  int
+	}{
+		"the client refused it": {errors.New("no"), 1},
+		"no metadata in time":   {nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRemoveFixture(t, 0)
+			f.refuses = tc.refuses
+			require.NoError(t, f.db.AddMagnet("films", removeMagnet))
+			require.NoError(t, f.db.AddMagnet("shows", removeMagnet))
+			_, err := f.svc.Load()
+			require.NoError(t, err)
+			f.svc.loadWg.Wait()
+			require.Equal(t, tc.failed, f.svc.Loading().Failed)
 
-	require.NoError(t, f.svc.RemoveFromHashOnly(removeHash), "from every route it's stored in")
-	f.requireGone(t)
-	require.Zero(t, f.svc.Loading().Failed)
-	require.ErrorIs(t, f.svc.RemoveFromHashOnly(removeHash), ErrTorrentNotFound)
+			require.NoError(t, f.svc.RemoveFromHashOnly(removeHash), "from every route it's stored in")
+			f.requireGone(t)
+			require.Zero(t, f.svc.Loading().Failed)
+			require.ErrorIs(t, f.svc.RemoveFromHashOnly(removeHash), ErrTorrentNotFound)
+		})
+	}
 }
 
 // Removing it by its hash is for good, however many folders it's in.

@@ -915,3 +915,28 @@ func TestService_Loading(t *testing.T) {
 	svc.loadWg.Wait()
 	require.Equal(t, LoadProgress{Total: 2, Failed: 1}, svc.Loading())
 }
+
+// A torrent the database has, whose metadata doesn't come after a restart, stays listed, so that an
+// app can remove it. It used to be left out, and tried again at every start.
+func TestService_Load_KeepsListingATorrentWithoutMetadata(t *testing.T) {
+	const h = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4"
+	mockT := &mockTorrent{hash: metainfo.NewHashFromHex(h), gotInfo: make(chan struct{})}
+	client := &mockTorrentClient{
+		addMagnetFunc: func(string) (fs.Torrent, error) { return mockT, nil },
+		torrentFunc:   func(metainfo.Hash) (fs.Torrent, bool) { return mockT, true },
+	}
+	db := &MockLoaderAdder{MockLoader: MockLoader{Magnets: map[string][]string{"films": {"magnet:?xt=urn:btih:" + h}}}}
+	stats := NewStats()
+	svc := NewService(nil, db, stats, client, 1, 1, false, false, nil)
+	defer svc.Close()
+	_, err := svc.Load()
+	require.NoError(t, err)
+	svc.loadWg.Wait()
+
+	require.Equal(t, LoadProgress{Total: 1}, svc.Loading())
+	require.Contains(t, stats.GetTorrentsInRoute("films"), h)
+	require.Zero(t, mockT.drops)
+
+	require.NoError(t, svc.RemoveFor("films", h, false))
+	require.Empty(t, stats.GetTorrentsInRoute("films"))
+}

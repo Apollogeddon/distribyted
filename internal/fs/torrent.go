@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,7 +29,9 @@ type TorrentFS struct {
 	// the torrent is removed so the goroutine waiting for it can stop
 	waiting map[string]chan struct{}
 	// unlisted holds, per torrent, the paths of its files that folders leave out. Guarded by mu.
-	unlisted        map[string]map[string]bool
+	unlisted map[string]map[string]bool
+	// hidden has the torrents with files whose names another torrent had first. Guarded by mu.
+	hidden          map[string]bool
 	readTimeout     int
 	responsiveReads bool
 	log             zerolog.Logger
@@ -85,6 +88,7 @@ func NewTorrent(readTimeout int, responsiveReads bool) *TorrentFS {
 		ts:              make(map[string]Torrent),
 		waiting:         make(map[string]chan struct{}),
 		unlisted:        make(map[string]map[string]bool),
+		hidden:          make(map[string]bool),
 		readTimeout:     readTimeout,
 		responsiveReads: responsiveReads,
 		log:             dlog.Logger("torrent-fs"),
@@ -127,7 +131,16 @@ func (fs *TorrentFS) AddTorrent(t Torrent) {
 
 func (fs *TorrentFS) addFiles(t Torrent) {
 	ih := t.InfoHash().HexString()
+	delete(fs.hidden, ih)
+	taken := 0
 	for _, file := range t.Files() {
+		if f, ok := fs.s.Owned(file.Path()); ok {
+			// its own file is there already when an app adds the same torrent again
+			if !f.MatchHash(ih) {
+				taken++
+			}
+			continue
+		}
 		tf := &torrentFile{
 			hash:        ih,
 			file:        file,
@@ -152,6 +165,20 @@ func (fs *TorrentFS) addFiles(t Torrent) {
 			fs.log.Error().Err(err).Str(dlog.KeyPath, file.Path()).Msg("failed to register file in storage")
 		}
 	}
+	if taken > 0 {
+		fs.hidden[ih] = true
+		fs.log.Warn().Str(dlog.KeyHash, ih).Int("files", taken).
+			Msg("another torrent has files of the same name; these show once it's removed")
+	}
+}
+
+// showHidden adds the files that a torrent just removed kept from showing.
+func (fs *TorrentFS) showHidden() {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	for _, ih := range slices.Sorted(maps.Keys(fs.hidden)) {
+		fs.addFiles(fs.ts[ih])
+	}
 }
 
 func (fs *TorrentFS) RemoveTorrent(h string) {
@@ -164,9 +191,11 @@ func (fs *TorrentFS) RemoveTorrent(h string) {
 		delete(fs.waiting, h)
 	}
 	delete(fs.unlisted, h)
+	delete(fs.hidden, h)
 	fs.mu.Unlock()
 
 	fs.s.RemoveByHash(h)
+	fs.showHidden()
 }
 
 func (fs *TorrentFS) Open(filename string) (File, error) {
