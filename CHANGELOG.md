@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.1](https://github.com/Apollogeddon/distribyted/compare/v1.10.0...v1.10.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* Keep a download's turn while it holds back for playback ([#227](https://github.com/Apollogeddon/distribyted/issues/227)) ([9266ad5](https://github.com/Apollogeddon/distribyted/commit/9266ad548ba6e8b311ac6fbb872a6e5ce9cf6dc6))
+
 ## [1.10.0](https://github.com/Apollogeddon/distribyted/compare/v1.9.0...v1.10.0) (2026-12-28)
 
 
