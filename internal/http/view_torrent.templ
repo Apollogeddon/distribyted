@@ -1,7 +1,5 @@
 package http
 
-import "fmt"
-
 templ torrentDetailView(p torrentPage) {
 	@page(p.Title, "routes") {
 		<nav class="crumbs" aria-label="Back">
@@ -56,15 +54,22 @@ templ torrentDetailBody(p torrentPage) {
 								}
 								<p class="tfile-about">
 									<span>{ f.Size }</span>
-									<span>{ f.LinkedAs() }</span>
+									if len(f.LinkedFrom) == 0 {
+										<span>Not linked</span>
+									}
+									for _, l := range f.LinkedFrom {
+										<span>{ l }</span>
+									}
 								</p>
 							</li>
 						}
 					</ul>
 				}
 			</section>
-			@more("torrent-details", "Details") {
-				@torrentDetails(p)
+			if len(p.Peers) > 0 {
+				@more("torrent-peers", countOf(len(p.Peers), "connected peer")) {
+					@torrentPeersTable(p.Peers)
+				}
 			}
 		}
 	</div>
@@ -73,19 +78,19 @@ templ torrentDetailBody(p torrentPage) {
 // torrentLead is the torrent at a glance: its state, figures and pieces, and what can be done.
 templ torrentLead(p torrentPage) {
 	<section class="torrent-lead" aria-label="Torrent">
+		if release := p.Torrent.Release(); release != "" {
+			<p class="torrent-release">{ release }</p>
+		}
 		<p class="health">
 			<span class={ "pill", "tone-" + p.Torrent.Status().Level }>{ p.Torrent.Status().Label }</span>
 			if p.Torrent.Status().Reason != "" {
 				<span>{ p.Torrent.Status().Reason }</span>
 			}
 		</p>
-		<dl class="lead-figures">
-			if len(p.Torrent.Pieces) > 0 {
-				<div><dt>Cached</dt><dd>{ fmt.Sprint(p.Torrent.Percent) }%</dd></div>
+		<dl class="tiles">
+			for _, t := range p.tiles() {
+				@figureTile(t)
 			}
-			<div><dt>Down</dt><dd>{ p.Torrent.Down }</dd></div>
-			<div><dt>Up</dt><dd>{ p.Torrent.Up }</dd></div>
-			<div><dt>Peers</dt><dd>{ fmt.Sprint(p.Torrent.Peers) }</dd></div>
 		</dl>
 		@piecesBar(p.Torrent)
 		<div class="lead-actions">
@@ -100,11 +105,16 @@ templ torrentLead(p torrentPage) {
 				@icon("hard-drive")
 				Free cache
 			</button>
+			<button type="button" class="btn btn-secondary" data-copy="torrent-magnet">
+				@icon("copy")
+				<span>Copy magnet</span>
+			</button>
 			<button type="button" class="btn btn-plain danger" hx-delete={ p.DeleteURL } hx-swap="none" hx-confirm={ p.DeleteQuestion } data-confirm-title="Delete torrent" data-confirm-label="Delete">
 				@icon("trash-2")
 				Delete
 			</button>
 		</div>
+		<input type="text" id="torrent-magnet" class="input mono" readonly hidden aria-label="Magnet link" value={ p.Magnet }/>
 	</section>
 }
 
@@ -135,75 +145,33 @@ templ torrentSave(s saveView, url string) {
 	</section>
 }
 
-// torrentDetails is the rest of what's known about the torrent, for when it's asked for.
-templ torrentDetails(p torrentPage) {
-	<dl class="facts">
-		<div class="wide"><dt>Release name</dt><dd>{ p.Torrent.Name }</dd></div>
-		if len(p.Torrent.Pieces) > 0 {
-			<div><dt>Pieces</dt><dd>{ p.Torrent.Progress }</dd></div>
-			<div><dt>Piece size</dt><dd>{ p.Torrent.PieceSize }</dd></div>
-		}
-		<div><dt>Seeding</dt><dd>{ fmt.Sprintf("%d of %s", p.Torrent.Seeders, countOf(p.Torrent.Peers, "peer")) }</dd></div>
-		<div><dt>Linked into the library</dt><dd>{ fmt.Sprintf("%d of %s", p.Linked, countOf(len(p.Files), "file")) }</dd></div>
-	</dl>
-	<div class="field">
-		<label for="torrent-magnet">Magnet link</label>
-		<div class="copy-row">
-			<input type="text" id="torrent-magnet" class="input mono" readonly value={ p.Magnet }/>
-			<button type="button" class="btn btn-secondary" data-copy="torrent-magnet">
-				@icon("copy")
-				<span>Copy</span>
-			</button>
-		</div>
-	</div>
-	if p.Linked > 0 {
-		<section aria-labelledby="torrent-links-title">
-			<h2 id="torrent-links-title">Links</h2>
-			<ul class="paths">
-				for _, f := range p.Files {
-					for _, l := range f.LinkedFrom {
-						<li>
-							{ l }
-							<span>{ f.Name }</span>
-						</li>
-					}
+// torrentPeersTable is the peers the torrent is connected to, seeders first.
+templ torrentPeersTable(peers []peerView) {
+	<div class="table-scroll">
+		<table class="peer-table">
+			<thead>
+				<tr><th scope="col">Address</th><th scope="col">Client</th><th scope="col">Found by</th><th scope="col">Has</th><th scope="col" class="num">Down</th><th scope="col" class="num">Up</th></tr>
+			</thead>
+			<tbody>
+				for _, pr := range peers {
+					<tr id={ pr.ID }>
+						<td class="mono">{ pr.Addr }</td>
+						<td>{ pr.Client }</td>
+						<td>{ pr.Source }</td>
+						<td>
+							if pr.Seed {
+								<span class="pill tone-ok">Seeder</span>
+							} else {
+								{ pr.Have }
+							}
+						</td>
+						<td class="num" data-label="Down">{ pr.Down }</td>
+						<td class="num" data-label="Up">{ pr.Up }</td>
+					</tr>
 				}
-			</ul>
-		</section>
-	}
-	<section aria-labelledby="torrent-peers-title">
-		<h2 id="torrent-peers-title">{ countOf(len(p.Peers), "connected peer") }</h2>
-		if len(p.Peers) == 0 {
-			<p>A torrent being read finds peers from its trackers, the DHT and the ones it saved.</p>
-		} else {
-			<div class="table-scroll">
-				<table class="peer-table">
-					<thead>
-						<tr><th scope="col">Address</th><th scope="col">Client</th><th scope="col">Found by</th><th scope="col">Has</th><th scope="col" class="num">Down</th><th scope="col" class="num">Up</th></tr>
-					</thead>
-					<tbody>
-						for _, pr := range p.Peers {
-							<tr id={ pr.ID }>
-								<td class="mono">{ pr.Addr }</td>
-								<td>{ pr.Client }</td>
-								<td>{ pr.Source }</td>
-								<td>
-									if pr.Seed {
-										<span class="pill tone-ok">Seeder</span>
-									} else {
-										{ pr.Have }
-									}
-								</td>
-								<td class="num" data-label="Down">{ pr.Down }</td>
-								<td class="num" data-label="Up">{ pr.Up }</td>
-							</tr>
-						}
-					</tbody>
-				</table>
-
-			</div>
-		}
-	</section>
+			</tbody>
+		</table>
+	</div>
 }
 
 // readinessButton says whether a player can start the named file at once, and opens how much of

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,7 +115,9 @@ func TestCachePage_DownloadsAndProtected(t *testing.T) {
 	for _, why := range []string{"Read", "Linked into the library", "Next episode", "Prepared by hand"} {
 		require.Contains(t, body, why)
 	}
-	require.Contains(t, body, "0 B of 10 MiB is kept for files&#39; first and last megabytes")
+	require.Contains(t, body, "Kept for quick starts")
+	require.Contains(t, body, "of 10 MiB")
+	require.Equal(t, 1, strings.Count(body, "By a player or another app"), "only reading needs saying what it is")
 
 	page := newCachePage(pc, nil, nil, time.Now())
 	var read downloadRow
@@ -126,10 +129,10 @@ func TestCachePage_DownloadsAndProtected(t *testing.T) {
 	require.NotEqual(t, "0 B", read.Day)
 }
 
-func TestFirstByteNote(t *testing.T) {
-	require.Empty(t, firstByteNote(dfs.FirstByteStats{}))
-	require.Equal(t, "Of the latest 40 files opened, half had their first byte within 120ms, and all but one in twenty within 2.5s.",
-		firstByteNote(dfs.FirstByteStats{Count: 40, Median: 120 * time.Millisecond, P95: 2480 * time.Millisecond}))
-	require.Equal(t, "The latest file opened had its first byte within 1s.",
-		firstByteNote(dfs.FirstByteStats{Count: 1, Median: time.Second, P95: time.Second}))
+func TestFirstByteTiles(t *testing.T) {
+	require.Empty(t, firstByteTiles(dfs.FirstByteStats{}))
+	require.Equal(t, []tile{{"Usual start", "120ms", "to the first byte"}, {"Slow start", "2.5s", "1 in 20 takes longer"}},
+		firstByteTiles(dfs.FirstByteStats{Count: 40, Median: 120 * time.Millisecond, P95: 2480 * time.Millisecond}))
+	require.Equal(t, []tile{{"Latest start", "1s", "to the first byte"}},
+		firstByteTiles(dfs.FirstByteStats{Count: 1, Median: time.Second, P95: time.Second}))
 }

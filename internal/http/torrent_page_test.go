@@ -50,7 +50,8 @@ func TestTorrentPage(t *testing.T) {
 	require.Contains(t, body, "/movies/Moss (2021)/Moss (2021).mkv")
 	require.Contains(t, body, "Ready to play")
 	require.Contains(t, body, "Not linked", "the sample isn't in the library")
-	require.Contains(t, body, "1 of 2 files")
+	require.Contains(t, body, "In library")
+	require.Contains(t, body, "of 2 files")
 	require.Contains(t, body, `hx-get="/files/readiness?path=%2Fradarr%2FMoss%2Fmoss.mkv"`)
 
 	// the Routes list links to it
@@ -132,4 +133,31 @@ func TestTorrentPage_PeersAndActions(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, "/routes", w.Header().Get("HX-Redirect"))
 	require.Equal(t, "radarr/"+mossHash, deleted)
+}
+
+// A torrent's figures leave out what isn't known until its metadata arrives.
+func TestTorrentTiles(t *testing.T) {
+	p := torrentPage{Torrent: torrentView{Down: "1 B/s", Up: "2 B/s"}}
+	require.Equal(t, []tile{{"Down", "1 B/s", ""}, {"Up", "2 B/s", ""}, {"Seeders", "0", "of 0 peers"}}, p.tiles())
+	p.Torrent.Pieces, p.Torrent.Percent, p.Torrent.Progress = make([]pieceSegment, 1), 28, "28% · 287 of 1,024 pieces"
+	p.Torrent.Seeders, p.Torrent.Peers, p.Files, p.Linked = 1, 1, make([]torrentFileView, 2), 1
+	require.Equal(t, []tile{
+		{"Cached", "28%", "287 of 1,024 pieces"},
+		{"Down", "1 B/s", ""},
+		{"Up", "2 B/s", ""},
+		{"Seeders", "1", "of 1 peer"},
+		{"In library", "1", "of 2 files"},
+	}, p.tiles())
+}
+
+// The magnet link is copied by a button, and the release's name is only there when the title isn't it.
+func TestTorrentPage_MagnetAndRelease(t *testing.T) {
+	p := torrentPage{Magnet: "magnet:?xt=urn:btih:" + mossHash, Torrent: torrentView{Name: "Moss.2021.1080p"}}
+	body := renderToString(t, torrentDetailBody(p))
+	require.Contains(t, body, `data-copy="torrent-magnet"`)
+	require.Contains(t, body, `value="magnet:?xt=urn:btih:`+mossHash+`"`)
+	require.NotContains(t, body, "torrent-release")
+	require.NotContains(t, body, "torrent-peers", "nobody is connected")
+	p.Torrent.Library = libraryName{Title: "Moss (2021)"}
+	require.Contains(t, renderToString(t, torrentDetailBody(p)), `<p class="torrent-release">Moss.2021.1080p</p>`)
 }

@@ -86,18 +86,20 @@
         var btn = e.target.closest("[data-copy]");
         if (!btn) return;
         var field = document.getElementById(btn.dataset.copy);
-        if (!field || !navigator.clipboard) {
-            if (field) { field.focus(); field.select(); }
-            return;
-        }
-        var label = btn.querySelector("span") || btn;
-        navigator.clipboard.writeText(field.value).then(function () {
-            label.textContent = "Copied";
-            setTimeout(function () { label.textContent = "Copy"; }, 1500);
-        }, function () {
+        if (!field) return;
+        // for when the browser won't copy, as over plain HTTP: the text to copy by hand
+        function show() {
+            field.hidden = false;
             field.focus();
             field.select();
-        });
+        }
+        if (!navigator.clipboard) { show(); return; }
+        var label = btn.querySelector("span") || btn;
+        var name = btn.dataset.name || (btn.dataset.name = label.textContent);
+        navigator.clipboard.writeText(field.value).then(function () {
+            label.textContent = "Copied";
+            setTimeout(function () { label.textContent = name; }, 1500);
+        }, show);
     });
 
     // the Add link form's File field is a combobox: what's typed is searched (htmx fills the

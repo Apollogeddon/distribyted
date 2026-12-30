@@ -2,31 +2,31 @@
 @font-face { font-family: "Inter"; font-display: swap; font-weight: 100 900; src: url("../../fonts/inter.woff2") format("woff2"); }
 
 :root {
-  --primary-hue: 318deg;
-  --primary-saturation: 66%;
-  --primary-lightness: 34%;
+  --primary-hue: 210deg;
+  --primary-saturation: 80%;
+  --primary-lightness: 38%;
   --page: #ffffff;
-  --band: #f3f0f5;
-  --line: #dfdae3;
-  --ink: #1f1923;
-  --ink-2: #4b4352;
-  --accent: #8f1d6e;
-  --accent-hover: #751558;
+  --band: #ebf2fb;
+  --line: #ccd9ea;
+  --ink: #131f2e;
+  --ink-2: #3a4a5e;
+  --accent: #1463b0;
+  --accent-hover: #0f4f8e;
   --on-accent: #ffffff;
 }
 
 html.dark {
-  --primary-saturation: 69%;
-  --primary-lightness: 69%;
-  --page: #161219;
-  --hx-color-dark: #161219;
-  --band: #211b25;
-  --line: #3a3140;
-  --ink: #f1ecf3;
-  --ink-2: #c4bac9;
-  --accent: #e678c0;
-  --accent-hover: #ef97d0;
-  --on-accent: #260b1e;
+  --primary-saturation: 100%;
+  --primary-lightness: 71%;
+  --page: #0b1522;
+  --hx-color-dark: #0b1522;
+  --band: #142131;
+  --line: #293c54;
+  --ink: #eaf1fa;
+  --ink-2: #b3c3d6;
+  --accent: #6cb6ff;
+  --accent-hover: #93caff;
+  --on-accent: #06203a;
 }
 
 body { font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -54,7 +54,7 @@ html:not(.dark) .screenshot-dark {
 .home-hero h1 { font-size: clamp(2.25rem, 1.4rem + 3.8vw, 4rem); max-width: 17ch; letter-spacing: -0.035em; line-height: 1.05; }
 .home-lead { margin-top: 1.25rem; max-width: 38rem; font-size: 1.1875rem; }
 .home-hero .screenshot { margin-top: 3.5rem; }
-html .home-hero .shot-wide .screenshot { box-shadow: 0 32px 64px -32px rgba(143, 29, 110, 0.35); }
+html .home-hero .shot-wide .screenshot { box-shadow: 0 32px 64px -32px rgba(20, 99, 176, 0.35); }
 
 .home-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
 .content a code { color: var(--accent-hover); }
