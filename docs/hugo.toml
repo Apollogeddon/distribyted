@@ -32,7 +32,8 @@ enableGitInfo = false
       icon = "github"
 
 [params]
-  description = "Torrent client with on-demand file downloading as a virtual filesystem."
+  description = "A torrent client that shows torrents as files, and downloads only the parts you read."
+  images = ["/images/social.png"]
 
 [params.navbar]
   displayTitle = true

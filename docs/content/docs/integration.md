@@ -1,53 +1,40 @@
 ---
 title: Integration
+description: Connect Radarr, Sonarr and Plex, use the HTTP API, and set up health checks.
 weight: 4
 ---
 
-Distribyted is designed to work seamlessly with existing automation and media tools. This guide explains how to set up these integrations.
+Radarr, Sonarr and Prowlarr use distribyted as if it were qBittorrent, and Plex, Jellyfin and Emby read its files like any others.
 
-## Automation Tools (Radarr, Sonarr, Prowlarr)
+## Radarr, Sonarr and Prowlarr
 
-Distribyted provides a **qBitTorrent-compatible API (v2)**, allowing it to act as a drop-in replacement for a standard torrent client.
+### Add it as a download client
 
-### 1. Connection Settings
-In your automation tool (e.g., Radarr), add a new "qBitTorrent" download client with the following settings:
+Add a **qBittorrent** download client with these settings:
 
-- **Host**: `localhost` (or the IP where Distribyted is running)
-- **Port**: `4444` (Default HTTP port)
-- **Username**: the value configured under `http.user` in your YAML config
-- **Password**: the value configured under `http.pass` in your YAML config
+- **Host:** the address of the machine distribyted runs on, or the container's name if they share a Docker network.
+- **Port:** `4444`, unless you changed `http.port`.
+- **Username** and **Password:** `http.user` and `http.pass` from the configuration file.
+- **Category:** the [route](../configuration/#routes) to add torrents to, such as `films`. One that isn't in the configuration file is made for you.
 
-### 2. Categories and Routes
-In Radarr/Sonarr, the **Category** field corresponds directly to a **Route** in Distribyted.
-- If you set the category to `Movies`, Distribyted will add the torrent to the `Movies` route.
-- If the route doesn't exist in your YAML config, Distribyted will create it dynamically.
+### Give them the same paths
 
-### 3. Path Mapping
-Automation tools expect the download client to report where the files are stored. Distribyted reports the FUSE mount path (e.g., `/distribyted-data/mount/Movies/FileName`).
-- Ensure the automation tool has access to the same FUSE mount path or use **Remote Path Mappings** if they are running on different machines/containers.
+distribyted tells them where a torrent's files are in its mount, such as `/distribyted-data/mount/films/`. They have to see the
+mount under that same path. If they can't, add a **Remote Path Mapping** in their download client settings.
 
----
+### Import without downloading
 
-## Media Servers (Plex, Jellyfin, Emby)
+Put the library's folder inside the mount too, such as `/distribyted-data/mount/library`, and leave **Use Hardlinks instead of Copy**
+on in Radarr and Sonarr. An import is then a link that takes no space. Copying it to another disk would download all of it.
 
-Because Distribyted exposes torrents as a standard filesystem, media servers see them as local files.
+To download a title for good instead, see [Saving everything in a category](#saving-everything-in-a-category).
 
-### 1. Mount the Filesystem
-Ensure Distribyted is running and the filesystem is mounted via FUSE.
-- **Linux**: Usually at `/distribyted-data/mount` or your configured path.
-- **Windows**: Usually mounted as a drive letter or a directory via WinFsp.
+## Plex, Jellyfin and Emby
 
-### 2. Add Libraries
-In your media server (e.g., Plex):
-1. Add a new Library (e.g., "Movies").
-2. Point the library to the specific route folder inside the mount point (e.g., `/distribyted-data/mount/Movies`).
+Add a library and choose the folder that Radarr or Sonarr imports to, or a route's folder if you add torrents yourself.
 
-### 3. Optimization Settings
-Media servers often perform "Deep Analysis" or "Thumbnail Generation" which involves reading the entire file.
-- **Disable Automatic Analysis**: To prevent Distribyted from downloading the entire torrent library at once, it is highly recommended to disable automatic media analysis and thumbnail generation in your media server.
-- **On-Demand Only**: Only allow the media server to analyze a file when it is actually being played.
-
----
+Then turn off what reads whole files, as reading a file downloads it: preview and chapter thumbnails, the detection of
+intros and credits, and loudness analysis.
 
 ## HTTP API
 
@@ -162,7 +149,7 @@ curl -b cookies.txt http://localhost:4444/api/v2/torrents/setLocation \
 - **To save it after all,** set its location to a folder, which can be the route's own. It stays `uploading` then, so Radarr and Sonarr don't remove it.
 - **In several categories,** the route's folder says which of them is to stream it. The mount itself is the category that the app lists, or all of them if that isn't clear.
 
-## Health Checks (Docker, Kubernetes)
+## Health checks (Docker, Kubernetes)
 
 The HTTP server answers two endpoints for health checks, without logging in and whatever `http.disable_auth` says. They return only `ok` or `not ready` as plain text, and nothing about torrents, routes or paths, and aren't written to the log.
 
@@ -188,14 +175,11 @@ readinessProbe:
   httpGet: { path: /readyz, port: 4444 }
 ```
 
-## End-to-End Workflow Example
+## An example, from search to screen
 
-1. **Prowlarr** finds a 4K movie and sends the magnet link to **Radarr**.
-2. **Radarr** sends the magnet to **Distribyted** via the qBitTorrent API, using the category `Movies`.
-3. **Distribyted** fetches the metadata and adds the movie to the `/Movies` virtual folder.
-4. **Plex** sees a new file in `/distribyted-data/mount/Movies`.
-5. When you click **Play** in Plex:
-    - Plex requests the first few megabytes of the file.
-    - Distribyted's VFS intercepts the request.
-    - The Torrent Engine fetches those specific pieces from the swarm.
-    - The movie starts playing almost instantly, while the rest of the file remains in the cloud.
+1. **Radarr** looks for a film through the indexers that **Prowlarr** gives it, and picks a release.
+2. Radarr sends the magnet link to **distribyted**, with the category `films`.
+3. distribyted gets the list of files from peers, and shows the film in the `films` folder of the mount.
+4. Radarr imports it, which makes a link in your library.
+5. **Plex** finds the new file there.
+6. When you press play, distribyted downloads what Plex reads and a little ahead of it. The rest is only downloaded if you go on watching.

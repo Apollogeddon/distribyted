@@ -1,5 +1,7 @@
 {{- /* The front page. The rest of the site is Hextra's; the styles are in assets/css/custom.css. */ -}}
 {{ define "main" }}
+{{- /* the menu on a phone, which the theme's script needs on every page */ -}}
+{{ partial "sidebar.html" (dict "context" . "disableSidebar" true) }}
 <main id="content" class="home">
   <section class="home-hero">
     <h1>Open a torrent like any other file.</h1>
@@ -53,7 +55,7 @@
     <dl>
       <div><dt>A folder on any system</dt><dd>It mounts through FUSE on Linux, macOS and Windows.</dd></div>
       <div><dt>WebDAV and HTTP</dt><dd>Reach the same files over the network, with nothing else to install.</dd></div>
-      <div><dt>Archives as folders</dt><dd>Look inside .zip, .rar and .7z files without extracting them.</dd></div>
+      <div><dt>Archives as folders</dt><dd>Look inside .zip, .rar and .7z files without extracting them yourself.</dd></div>
       <div><dt>The next episode, ready</dt><dd>Its first minutes are downloaded near the end of the one you’re watching.</dd></div>
       <div><dt>Routes</dt><dd>Group torrents into folders, each with its own magnets and torrent files.</dd></div>
       <div><dt>Health checks</dt><dd>Docker and Kubernetes can tell whether it’s up and ready.</dd></div>

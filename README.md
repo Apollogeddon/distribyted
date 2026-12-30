@@ -7,7 +7,7 @@
   <h3 align="center">distribyted</h3>
 
   <p align="center">
-    Torrent client with on-demand file downloading as a virtual filesystem
+    Open a torrent like any other file.
     <br />
     <a href="https://apollogeddon.github.io/distribyted/docs/"><strong>Read the docs</strong></a>
     <br />
@@ -34,13 +34,14 @@ distribyted is a torrent client that shows torrents as files. You can open them 
 - **Plays straight away.** Watch a film in Plex or VLC without waiting for the download.
 - **Mounts anywhere.** Use it as a folder on Linux, macOS and Windows, or over WebDAV or HTTP.
 - **Works with Radarr and Sonarr.** They add and remove torrents as they would in qBittorrent.
-- **Opens archives.** Look inside `.zip`, `.rar` and `.7z` files without extracting them.
+- **Opens archives.** Look inside `.zip`, `.rar` and `.7z` files without extracting them yourself.
+- **Saves what you want to keep.** Stream a torrent, or download it to disk for good.
 - **Shares folders.** Turn a local folder into a torrent, with a magnet link that stays up to date.
 
 ## Quick start
 
 1. To see torrents as a folder, install a FUSE driver: `fuse3` on Linux, [WinFsp](https://github.com/winfsp/winfsp) on Windows or [macFUSE](https://osxfuse.github.io/) on macOS. WebDAV, HTTP and the web interface don't need one.
-2. Download distribyted from the [releases page](https://github.com/Apollogeddon/distribyted/releases), or use the image `ghcr.io/apollogeddon/distribyted`.
+2. Download distribyted from the [releases page](https://github.com/Apollogeddon/distribyted/releases), or [run it with Docker](https://apollogeddon.github.io/distribyted/docs/#with-docker).
 3. Start it:
 
    ```bash

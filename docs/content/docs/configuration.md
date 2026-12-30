@@ -1,11 +1,12 @@
 ---
 title: Configuration
+description: Every setting in the configuration file, with its default.
 weight: 3
 ---
 
-Distribyted uses a YAML configuration file to define its behavior, network settings, and data sources. By default, it looks for a file at `./distribyted-data/config/config.yaml`.
+distribyted reads a YAML configuration file, by default `./distribyted-data/config/config.yaml`.
 
-## Global Settings
+## Global settings
 
 ### `http`
 Configures the web dashboard and management API.
@@ -50,7 +51,7 @@ Core settings for the BitTorrent engine.
 | `global_cache_size` | Maximum size of the piece cache in MB, on every platform; the pieces read longest ago are evicted past it. Pieces still downloading are kept apart, in `cache-partial`, and don't count: evicting one before it finished made it fail its hash check, and the peer that sent it was banned. `-1` means no limit. A cache already larger than this is trimmed to this size on start. | `2048` (2GB) |
 | `archive_extract_limit` | Largest file inside a `.zip`, `.rar` or `.7z`, in MB, that can be read. Each one is extracted to a temporary file as it's read, so this bounds the disk one archive entry can use. Reading a bigger one fails (`EFBIG` through FUSE). `-1` means no limit. | `4096` (4GB) |
 | `metadata_folder` | Path to store metadata, databases, and cache. The torrent database (`magnetdb`) keeps each torrent's magnet, its metadata (file list and piece hashes), so a restart lists its files without waiting for peers, and the addresses of up to 20 peers that sent it data, which it tries first when it next needs data. It sits outside the cache: `global_cache_size` doesn't count it and cache eviction never removes it. A torrent's metadata and peers are deleted when the torrent is removed, and on startup for any torrent no longer in the configuration, a watched folder or the database. | `./distribyted-data/metadata` |
-| `read_timeout` | Seconds a filesystem read may go without making forward progress before it's abandoned and fails. Resets on progress rather than being a total time budget, so a legitimately slow read on a thin swarm can still take longer than this in total — it only bounds *stalls*. Any read that blows this deadline is guaranteed to return within it rather than hang the mount, even if the underlying torrent library never would on its own (see `internal/fs/torrent.go`'s `readAtWrapper` doc comment). | `120` |
+| `read_timeout` | Seconds a filesystem read may go without making forward progress before it's abandoned and fails. Resets on progress rather than being a total time budget, so a legitimately slow read on a thin swarm can still take longer than this in total — it only bounds *stalls*. Any read that blows this deadline is guaranteed to return within it rather than hang the mount, even if the underlying torrent library never would on its own. | `120` |
 | `add_timeout` | Timeout in seconds when adding a new torrent (metadata fetch). | `60` |
 | `continue_when_add_timeout` | If true, a new torrent whose metadata hasn't come within `add_timeout` is kept, and goes on waiting for it. If false, adding it fails. A torrent added before always goes on waiting after a restart, listed as `metaDL`, so that the app that added it can remove it. | `false`, but `true` in the generated configuration |
 | `disable_ipv6` | Disable IPv6 support in the torrent engine. | `false` |
@@ -61,11 +62,11 @@ Core settings for the BitTorrent engine.
 | `listen_port` | Port the torrent engine listens on for peers, over TCP and uTP. `-1` picks a random free port. | `42069` |
 | `seed` | Keep uploading a torrent to other peers once it's complete, which `servers` need to share their folders. With it off, `servers` still make magnets, but their content isn't shared with the swarm. | `false` |
 | `ip` | Public IP to report to trackers/DHT. | (Auto-detected) |
-| `max_conns_per_torrent` | Maximum peer connections per torrent, and how many it may be dialling at once. Distribyted defaults to half the torrent library's 50 established, and the library's own 25 dialling: in a swarm with many dead addresses each dial waits out its timeout, so fewer at once is slower to reach the seeders. Raise it on a fast connection if a torrent has many available peers. | `25` |
+| `max_conns_per_torrent` | Maximum peer connections per torrent, and how many it may be dialling at once. distribyted defaults to half the torrent library's 50 established, and the library's own 25 dialling: in a swarm with many dead addresses each dial waits out its timeout, so fewer at once is slower to reach the seeders. Raise it on a fast connection if a torrent has many available peers. | `25` |
 | `protected_cache_percent` | Share of `global_cache_size` kept for the first 32 MB and last 8 MB of every file of 64 MB or more: what a player reads before it shows a frame. Only other files' starts compete for this share, so one film played through, or a library app reading every file, can't push the starts out, and everything else still opens at once. Kept in `cache-protected`, beside `cache`. `-1` turns it off; a start already cached moves between the two either way, without downloading it again. Raise it for a large library played a little of many files at a time. | `10` |
-| `probe_readahead` | Download nothing past the piece a read is in until a handle has read 8 MB in order, as a player does, then the usual readahead. A library app or `ffprobe` reading a file's header, its end and a few frames through it then costs only the pieces it reads: 40% less in the benchmark, with no change to how fast playback starts or streams (see `docs/benchmarking.md`). | `false` |
+| `probe_readahead` | Download nothing past the piece a read is in until a handle has read 8 MB in order, as a player does, then the usual readahead. A library app or `ffprobe` reading a file's header, its end and a few frames through it then costs only the pieces it reads: 40% less in the benchmark, with no change to how fast playback starts or streams (see [Benchmarking](../benchmarking/)). | `false` |
 | `save_folders` | Folders that torrents may be [saved to for good](../integration/#saving-a-torrent-to-disk) with `torrents/setLocation`, along with any folder beneath them. Each is an absolute path that must exist already, so that a disk that isn't mounted isn't written to by mistake. With none, every request is refused. The mount and `metadata_folder` are never allowed. | (None) |
-| `responsive_reads` | Return reads as soon as their data has arrived, instead of waiting for the whole covering piece to finish downloading *and* pass hash verification. Substantially reduces time-to-first-byte, especially with large piece lengths (see `docs/benchmarking.md`) — but bytes may reach a reader before their integrity against the torrent's hash has been confirmed. | `false` |
+| `responsive_reads` | Return reads as soon as their data has arrived, instead of waiting for the whole covering piece to finish downloading *and* pass hash verification. Substantially reduces time-to-first-byte, especially with large piece lengths (see [Benchmarking](../benchmarking/)) — but bytes may reach a reader before their integrity against the torrent's hash has been confirmed. | `false` |
 
 ### `log`
 Configures application logging.
@@ -84,7 +85,7 @@ When a stream's reads keep failing, the torrent engine's "read failed" messages 
 
 ---
 
-## Data Sources
+## Data sources
 
 ### `routes`
 Routes allow you to organize torrents into virtual folders.
@@ -131,9 +132,9 @@ servers:
       - "udp://tracker.opentrackr.org:1337/announce"
 ```
 
-| Field | Description |
-| :--- | :--- |
-| `name` | Name of the server. |
-| `path` | Local folder to monitor and share. |
-| `trackers` | List of tracker URLs to announce to. |
+| Field | Description | Default |
+| :--- | :--- | :--- |
+| `name` | Name of the server. | |
+| `path` | Local folder to monitor and share. | |
+| `trackers` | List of tracker URLs to announce to. | |
 | `watcher_interval` | Seconds between checks of the folder for changes; a change makes a new magnet. | `5` |

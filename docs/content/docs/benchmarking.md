@@ -1,5 +1,6 @@
 ---
 title: Benchmarking
+description: How to run the benchmarks, and what they have shown so far.
 weight: 8
 ---
 
