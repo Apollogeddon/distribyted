@@ -120,6 +120,13 @@ func TestQBittorrent_WhatRadarrAndSonarrRelyOn(t *testing.T) {
 	require.NoError(t, mw.Close())
 	post("/torrents/add", mw.FormDataContentType(), &form)
 
+	// not complete while its files may be chosen, or they'd import those that are left out a moment later
+	get("/torrents/info?category=films", &list)
+	require.Len(t, list, 1)
+	require.Equal(t, "downloading", list[0].State)
+	require.Zero(t, list[0].Progress)
+	require.NoError(t, app.Service.ListFiles(hash, []int{0, 1}, true))
+
 	// complete, with a content path that isn't the save path, or they won't import it
 	get("/torrents/info?category=films", &list)
 	require.Equal(t, []item{{

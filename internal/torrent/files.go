@@ -51,6 +51,7 @@ func (s *Service) ListFiles(hash string, numbers []int, listed bool) error {
 	if err := s.listFiles(hash, numbers, listed); err != nil {
 		return err
 	}
+	s.s.settled(hash)
 	if s.keeper != nil {
 		s.keeper.filesChosen(hash)
 	}

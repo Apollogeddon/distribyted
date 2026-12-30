@@ -721,7 +721,7 @@ func TestIntegration_ArrWorkflow(t *testing.T) {
 			}
 		}
 		return false
-	}, 15*time.Second, 200*time.Millisecond, "Torrent did not appear in API with 100% progress")
+	}, 30*time.Second, 200*time.Millisecond, "Torrent did not appear in API with 100% progress")
 
 	// 3. Verify accessibility via VFS mount
 	// The path should be /<category>/<filename>

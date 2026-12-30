@@ -165,12 +165,14 @@ func TestSaveStream_LeavesTheOtherRouteItsFiles(t *testing.T) {
 func TestSaveStream_SaidAsItsAdded(t *testing.T) {
 	e := newSaveEnv(t)
 	e.start()
+	var hashes []string
 	for n := range 12 {
 		film := randomContent(uint64(410+n), 1<<20)
 		name := "Film" + string(rune('A'+n))
 		mi, err := e.seeder.AddPack(name, []PackFile{{Path: []string{"film.mkv"}, Content: film}}, keepPiece)
 		require.NoError(t, err)
 		hash := mi.HashInfoBytes().HexString()
+		hashes = append(hashes, hash)
 		added := make(chan error, 1)
 		go func() {
 			if n%2 == 0 {
@@ -192,8 +194,8 @@ func TestSaveStream_SaidAsItsAdded(t *testing.T) {
 		e.requireStreamsFrom("/"+saveRoute+"/"+name+"/film.mkv", film)
 	}
 	require.Empty(t, e.onDisk())
-	for _, i := range e.in(saveRoute) {
-		require.Equal(t, "uploading", i.State)
+	for _, hash := range hashes {
+		e.waitState(hash, "uploading")
 	}
 }
 
