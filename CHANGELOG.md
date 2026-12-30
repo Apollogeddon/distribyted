@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/Apollogeddon/distribyted/compare/v1.10.2...v1.11.0) (2026-12-30)
+
+
+### Features
+
+* **web:** A blue of its own, and figures in tiles ([#231](https://github.com/Apollogeddon/distribyted/issues/231)) ([40ff29a](https://github.com/Apollogeddon/distribyted/commit/40ff29a6c9bc698e9ee7c79ded3b2f909d8a0b3b))
+
 ## [1.10.2](https://github.com/Apollogeddon/distribyted/compare/v1.10.1...v1.10.2) (2026-12-29)
 
 
