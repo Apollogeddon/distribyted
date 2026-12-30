@@ -24,6 +24,13 @@ templ cacheList(p cachePage) {
 				</div>
 			</section>
 		}
+		if len(p.Tiles) > 0 {
+			<dl class="tiles">
+				for _, t := range p.Tiles {
+					@figureTile(t)
+				}
+			</dl>
+		}
 		<div class={ templ.KV("columns columns-even", p.HasCache) }>
 			if p.HasCache {
 				<section aria-labelledby="cached-title">
@@ -49,18 +56,6 @@ templ cacheList(p cachePage) {
 			}
 			@downloads(p)
 		</div>
-		@more("cache-details", "Details") {
-			if p.Protected != "" {
-				<p>{ p.Protected }.</p>
-			}
-			if p.HasCache {
-				<p>The pieces read longest ago are evicted first as it fills.</p>
-			}
-			<p>Read is a player or another app reading through the mount, and what's downloaded ahead of it.</p>
-			if p.FirstByte != "" {
-				<p>{ p.FirstByte }</p>
-			}
-		}
 	</div>
 }
 
@@ -115,7 +110,10 @@ templ downloads(p cachePage) {
 						<th scope="row">
 							{ r.Reason }
 							if r.Again != "" {
-								<span class="row-note">{ r.Again }</span>
+								<span class="row-note warn">{ r.Again }</span>
+							}
+							if r.Note != "" {
+								<span class="row-note">{ r.Note }</span>
 							}
 						</th>
 						<td class="num">{ r.Day }</td>
@@ -132,4 +130,17 @@ templ downloads(p cachePage) {
 			</tfoot>
 		</table>
 	</section>
+}
+
+// figureTile is one of a dl's figures, in a box.
+templ figureTile(t tile) {
+	<div>
+		<dt>{ t.Name }</dt>
+		<dd>
+			{ t.Value }
+			if t.Note != "" {
+				<small>{ t.Note }</small>
+			}
+		</dd>
+	</div>
 }

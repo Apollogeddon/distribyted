@@ -4,25 +4,25 @@
 
 :root {
   color-scheme: light;
-  --bg: #eeebf0;
-  --surface: #fdfcfe;
-  --surface-2: #f3f0f5;
+  --bg: #e4edf8;
+  --surface: #fafcff;
+  --surface-2: #ebf2fb;
   --hover: rgba(0, 0, 0, 0.04);
-  --border: #dfdae3;
-  --border-strong: #8c8493;
-  --text: #1f1923;
-  --text-2: #4b4352;
-  --text-3: #635a6b;
+  --border: #ccd9ea;
+  --border-strong: #738499;
+  --text: #131f2e;
+  --text-2: #3a4a5e;
+  --text-3: #4e5f75;
   /* things to press or follow: links, buttons, the current page */
-  --accent: #8f1d6e;
-  --accent-hover: #751558;
+  --accent: #1463b0;
+  --accent-hover: #0f4f8e;
   --on-accent: #ffffff;
-  --accent-soft: rgba(143, 29, 110, 0.1);
-  --accent-text: #8f1d6e;
+  --accent-soft: rgba(20, 99, 176, 0.1);
+  --accent-text: #1463b0;
   /* cached data: the buffer, downloaded pieces, the cache, what's coming in */
-  --data: #1a74b0;
-  --data-soft: rgba(26, 116, 176, 0.14);
-  --track: rgba(26, 116, 176, 0.18);
+  --data: #1463b0;
+  --data-soft: rgba(20, 99, 176, 0.14);
+  --track: rgba(20, 99, 176, 0.2);
   /* health only: fine, needs a look, broken */
   --ok: #17703d;
   --ok-soft: #dff3e6;
@@ -31,10 +31,10 @@
   --danger: #b32623;
   --danger-soft: #fde6e4;
   /* states that need nothing from you: paused, connecting */
-  --idle: #5d5565;
-  --idle-soft: rgba(93, 85, 101, 0.13);
-  --info: #5d5565;
-  --info-soft: rgba(93, 85, 101, 0.13);
+  --idle: #4c5c71;
+  --idle-soft: rgba(76, 92, 113, 0.13);
+  --info: #4c5c71;
+  --info-soft: rgba(76, 92, 113, 0.13);
   --chart-down: var(--data);
   --chart-up: var(--text-3);
   --backdrop: rgba(0, 0, 0, 0.45);
@@ -52,33 +52,33 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #161219;
-    --surface: #211b25;
-    --surface-2: #2c2532;
+    --bg: #0b1522;
+    --surface: #142131;
+    --surface-2: #1d2d41;
     --hover: rgba(255, 255, 255, 0.05);
-    --border: #3a3140;
-    --border-strong: #7a6e82;
-    --text: #f1ecf3;
-    --text-2: #c4bac9;
-    --text-3: #a396aa;
-    --accent: #e678c0;
-    --accent-hover: #ef97d0;
-    --on-accent: #260b1e;
-    --accent-soft: rgba(230, 120, 192, 0.15);
-    --accent-text: #ef97d0;
-    --data: #8fd4ff;
-    --data-soft: rgba(143, 212, 255, 0.16);
-    --track: rgba(143, 212, 255, 0.18);
+    --border: #293c54;
+    --border-strong: #647b97;
+    --text: #eaf1fa;
+    --text-2: #b3c3d6;
+    --text-3: #8fa3bb;
+    --accent: #6cb6ff;
+    --accent-hover: #93caff;
+    --on-accent: #06203a;
+    --accent-soft: rgba(108, 182, 255, 0.15);
+    --accent-text: #93caff;
+    --data: #6cb6ff;
+    --data-soft: rgba(108, 182, 255, 0.16);
+    --track: rgba(108, 182, 255, 0.2);
     --ok: #4fd18b;
     --ok-soft: rgba(79, 209, 139, 0.14);
     --warn: #f2b443;
     --warn-soft: rgba(242, 180, 67, 0.14);
     --danger: #ff7f78;
     --danger-soft: rgba(255, 127, 120, 0.14);
-    --idle: #bcb2c2;
-    --idle-soft: rgba(188, 178, 194, 0.13);
-    --info: #bcb2c2;
-    --info-soft: rgba(188, 178, 194, 0.13);
+    --idle: #acbdd1;
+    --idle-soft: rgba(172, 189, 209, 0.13);
+    --info: #acbdd1;
+    --info-soft: rgba(172, 189, 209, 0.13);
     --chart-down: var(--data);
     --chart-up: var(--text-3);
     --backdrop: rgba(0, 0, 0, 0.6);
@@ -644,7 +644,7 @@ dialog:has(.combo) { overflow: visible; }
 .brand-mark {
   display: inline-grid; place-items: center; flex: none;
   width: 30px; height: 30px; border-radius: 9px;
-  background: linear-gradient(135deg, #8f1d6e, #1a74b0);
+  background: linear-gradient(135deg, #1463b0, #7a4fd0);
   color: #fff;
 }
 .brand-mark .icon { width: 18px; height: 18px; }
@@ -769,6 +769,13 @@ form.filters { flex-wrap: nowrap; }
 .lead-figures { display: flex; flex-wrap: wrap; gap: 0.75rem 2.5rem; margin: 1rem 0 0; }
 .lead-figures dt { color: var(--text-2); font-size: 0.875rem; }
 .lead-figures dd { margin: 0; font-size: 1.35rem; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* figures in boxes, which fill every row however many there are */
+.tiles { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0 0; }
+.tiles > div { flex: 1 1 9rem; min-width: 0; padding: 0.7rem 0.9rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.tiles dt { color: var(--text-2); font-size: 0.875rem; }
+.tiles dd { margin: 0; font-size: 1.25rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tiles dd small { display: block; color: var(--text-2); font-size: 0.8125rem; font-weight: 450; }
+.torrent-release { margin-bottom: 0.5rem; color: var(--text-2); font-size: 0.875rem; overflow-wrap: anywhere; }
 .torrent-lead .pieces { height: 12px; margin-top: 1rem; }
 .lead-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; }
 .btn-plain { background: none; color: var(--text-2); }
@@ -795,11 +802,6 @@ form.filters { flex-wrap: nowrap; }
 .more-body > * + * { margin-top: 1rem; }
 .more-body > * + section { margin-top: 1.5rem; }
 .more-body h2 { margin-bottom: 0.5rem; font-size: 1rem; }
-.more-body .facts { margin-bottom: 0; }
-.facts .wide { grid-column: 1 / -1; }
-.paths { margin: 0; padding: 0; list-style: none; font-size: 0.875rem; overflow-wrap: anywhere; }
-.paths li + li { margin-top: 0.6rem; }
-.paths li > span { display: block; color: var(--text-3); }
 
 /* ---- Cache ---- */
 
@@ -820,7 +822,8 @@ form.filters { flex-wrap: nowrap; }
 .data-table tbody th { font-weight: 500; }
 .data-table tfoot th, .data-table tfoot td { font-weight: 650; border-top: 1px solid var(--border); }
 .data-table .num { text-align: right; white-space: nowrap; }
-.row-note { display: block; color: var(--warn); font-size: 0.8rem; font-weight: 450; }
+.row-note { display: block; color: var(--text-2); font-size: 0.8rem; font-weight: 450; }
+.row-note.warn { color: var(--warn); }
 /* the banner every page carries when streaming is in trouble */
 .banner-stack:empty { display: none; }
 .banner-stack { display: grid; gap: 0.5rem; margin-bottom: 1rem; }
@@ -843,7 +846,6 @@ form.filters { flex-wrap: nowrap; }
   .lead-actions .btn { flex: 1 1 auto; }
   .lead-figures { gap: 0.75rem 1rem; justify-content: space-between; }
   .lead-figures dd { font-size: 1.2rem; }
-  .more-body .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* a peer per block: address and what it has, then its client and how it was found, then speeds */
   .peer-table thead { display: none; }
   .peer-table, .peer-table tbody { display: block; }

@@ -63,8 +63,8 @@ or a ROM, they're in bytes. The position is estimated from how far into the file
 reads, so it's approximate for a file whose bitrate varies. A stream whose read has waited
 more than two seconds, or whose torrent has no peers left with little cached ahead, says so.
 
-Colours keep one meaning across the interface: plum for what you can press or follow
-(pink in dark mode), blue for cached data, and green, amber and red for health. Paused and
+Colours keep one meaning across the interface: blue for what you can press or follow
+and for cached data, and green, amber and red for health. Paused and
 connecting are grey, as they need nothing from you.
 
 {{< screenshot name="dashboard" alt="The dashboard" >}}
@@ -94,11 +94,11 @@ its files, with whether each is ready to play and what it's linked as. A file of
 no peers left can start and then stop, and says so. Buttons download the start and end of every
 file, free its cache, or delete it, and look for peers when it has none.
 
-**Details** has the rest: the release name, the pieces, the magnet link to copy, and the links
-that show each file, so you can see what a library would lose before deleting the torrent. One from the configuration file or a
-watched folder can't be deleted here: take it out of there, then restart distribyted. It
-also lists each connected peer's address, client, how it was found, how much of the torrent it
-has, and its speeds, seeders first.
+Each file has the paths of the links that show it, so you can see what a library would lose
+before deleting the torrent. One from the configuration file or a watched folder can't be
+deleted here: take it out of there, then restart distribyted. **Copy magnet** copies its magnet
+link, and the peers at the end open to each one's address, client, how it was found, how much
+of the torrent it has, and its speeds, seeders first.
 
 {{< screenshot name="routes" alt="The Library's torrents, with two that need you" >}}
 
@@ -157,8 +157,9 @@ played.
 
 By default a tenth of the cache (`protected_cache_percent`) is kept for the start and end of
 every file large enough to play, which only other files' starts can evict, so a film played
-through doesn't make everything else wait for peers again. **Details** says how much of that
-share is in use, and how long the latest files opened waited for their first byte.
+through doesn't make everything else wait for peers again. The boxes at the top say how
+long the latest files opened waited for their first byte, usually and at the slow end, and how
+much of that share is in use.
 
 **Downloaded** says what was downloaded in the last day and since distribyted started, and
 why: read by a player or another app through the mount, linked into a library, got ready as

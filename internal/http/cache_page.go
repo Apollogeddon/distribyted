@@ -24,14 +24,15 @@ type cachePage struct {
 	Used, Capacity string
 	Percent        int
 	HasCache       bool
-	// Protected says how much of the cache holds files' starts, when they're kept apart
-	Protected string
+	// Tiles are how soon files start, and how much is kept for that.
+	Tiles     []tile
 	Torrents  []cachedView
 	Other     string // pieces of torrents no longer loaded, or ""
 	Downloads downloadsView
-	// FirstByte says how long the latest opens waited for their first byte, or ""
-	FirstByte string
 }
+
+// tile is a figure in a box, and what it's of.
+type tile struct{ Name, Value, Note string }
 
 // downloadsView is what was downloaded, by why.
 type downloadsView struct {
@@ -43,6 +44,8 @@ type downloadsView struct {
 
 type downloadRow struct {
 	Reason, Day, Total string
+	// Note is what the reason means, where that isn't plain, or ""
+	Note string
 	// Again is how much of the last day's was downloaded before, and evicted, or ""
 	Again string
 }
@@ -66,7 +69,7 @@ func (p cachePage) Width() string { return fmt.Sprintf("width: %d%%", p.Percent)
 // newCachePage lists the cache by torrent, under the names the library has for them
 // (torrentTitles).
 func newCachePage(fc *torrent.PieceCache, ss *torrent.Stats, titles map[string]libraryName, now time.Time) cachePage {
-	page := cachePage{Title: "Cache", Downloads: newDownloadsView(dfs.Fetched(), now), FirstByte: firstByteNote(dfs.FirstBytes())}
+	page := cachePage{Title: "Cache", Downloads: newDownloadsView(dfs.Fetched(), now), Tiles: firstByteTiles(dfs.FirstBytes())}
 	if fc == nil {
 		return page
 	}
@@ -79,8 +82,7 @@ func newCachePage(fc *torrent.PieceCache, ss *torrent.Stats, titles map[string]l
 	}
 
 	if pi, ok := fc.ProtectedInfo(); ok {
-		page.Protected = humanize.IBytes(uint64(max(pi.Filled, 0))) + " of " + humanize.IBytes(uint64(max(pi.Capacity, 0))) +
-			" is kept for files' first and last megabytes, so they start at once"
+		page.Tiles = append(page.Tiles, tile{"Kept for quick starts", humanize.IBytes(uint64(max(pi.Filled, 0))), "of " + humanize.IBytes(uint64(max(pi.Capacity, 0)))})
 	}
 
 	var u torrent.CacheUsage
@@ -126,6 +128,9 @@ func newDownloadsView(f dfs.FetchStats, now time.Time) downloadsView {
 	var day, total int64
 	for _, c := range f.Reasons {
 		row := downloadRow{Reason: c.Reason.String(), Day: humanize.IBytes(uint64(c.Day)), Total: humanize.IBytes(uint64(c.Total))}
+		if c.Reason == dfs.ReasonRead {
+			row.Note = "By a player or another app"
+		}
 		if c.DayAgain > 0 {
 			row.Again = humanize.IBytes(uint64(c.DayAgain)) + " of it again, after it was evicted"
 		}
@@ -136,15 +141,18 @@ func newDownloadsView(f dfs.FetchStats, now time.Time) downloadsView {
 	return v
 }
 
-func firstByteNote(s dfs.FirstByteStats) string {
-	if s.Count == 0 {
-		return ""
+// firstByteTiles is how long the latest opens waited for their first byte.
+func firstByteTiles(s dfs.FirstByteStats) []tile {
+	switch s.Count {
+	case 0:
+		return nil
+	case 1:
+		return []tile{{"Latest start", roundDuration(s.Median), "to the first byte"}}
 	}
-	if s.Count == 1 {
-		return fmt.Sprintf("The latest file opened had its first byte within %s.", roundDuration(s.Median))
+	return []tile{
+		{"Usual start", roundDuration(s.Median), "to the first byte"},
+		{"Slow start", roundDuration(s.P95), "1 in 20 takes longer"},
 	}
-	return fmt.Sprintf("Of the latest %d files opened, half had their first byte within %s, and all but one in twenty within %s.",
-		s.Count, roundDuration(s.Median), roundDuration(s.P95))
 }
 
 func roundDuration(d time.Duration) string {

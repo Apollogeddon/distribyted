@@ -80,15 +80,19 @@ type torrentFileView struct {
 	LinkedFrom []string
 }
 
-// LinkedAs is the link that shows the file, by its name alone, and how many more there are.
-func (f torrentFileView) LinkedAs() string {
-	switch len(f.LinkedFrom) {
-	case 0:
-		return "Not linked"
-	case 1:
-		return "Linked as " + path.Base(f.LinkedFrom[0])
+// tiles are the torrent's figures; those its metadata tells are left out until it arrives.
+func (p torrentPage) tiles() []tile {
+	var out []tile
+	if len(p.Torrent.Pieces) > 0 {
+		_, pieces, _ := strings.Cut(p.Torrent.Progress, " · ")
+		out = append(out, tile{"Cached", strconv.Itoa(p.Torrent.Percent) + "%", pieces})
 	}
-	return "Linked in " + strconv.Itoa(len(f.LinkedFrom)) + " places"
+	out = append(out, tile{"Down", p.Torrent.Down, ""}, tile{"Up", p.Torrent.Up, ""},
+		tile{"Seeders", strconv.Itoa(p.Torrent.Seeders), "of " + countOf(p.Torrent.Peers, "peer")})
+	if len(p.Files) > 0 {
+		out = append(out, tile{"In library", strconv.Itoa(p.Linked), "of " + countOf(len(p.Files), "file")})
+	}
+	return out
 }
 
 // cutShort reports whether a file that starts would then stop, as nobody can send the rest.
