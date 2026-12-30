@@ -1,9 +1,10 @@
 ---
 title: Development
+description: Build distribyted from source, run its tests, and send a change.
 weight: 7
 ---
 
-This guide is intended for developers who want to contribute to Distribyted or build it from source.
+For building distribyted from source or changing it.
 
 ## Prerequisites
 
@@ -14,7 +15,7 @@ This guide is intended for developers who want to contribute to Distribyted or b
     - **macOS**: [macFUSE](https://osxfuse.github.io/) installed.
 - **C Compiler**: Needed for `cgofuse` (CGO).
 
-## Building from Source
+## Building from source
 
 Common tasks live in `Taskfile.yml` and run through [Task](https://taskfile.dev/), which the project pins along with its other tools in `.forgego/`, so nothing needs installing beyond Go:
 
@@ -24,19 +25,19 @@ go tool -modfile=.forgego/task/go.mod task --list
 
 The examples below shorten that to `task`: alias it, or install Task.
 
-### 1. Build the Binary
+### 1. Build the binary
 ```bash
 task build
 ```
 This runs `go generate` and writes the binary to `bin/`, named for the version and platform.
 
-### 2. Run from Source
+### 2. Run from source
 ```bash
 task start
 ```
 This runs the application with `./distribyted-data/config/config.yaml` (ignored by git), or the config path you pass after `--` (`task start -- my-config.yaml`), which it takes as its one argument. If that file doesn't exist yet, distribyted generates it automatically from the built-in template (`web/templates/config_template.yaml`) on first run, with the user `admin` and a random password (read it from `http.pass` and `webdav.pass` in that file) for both the HTTP and WebDAV servers. See [Configuration](../configuration/) for details.
 
-### 3. Running Tests
+### 3. Run the tests
 
 - `task test:short`: fast unit tests only (`-short`), no network access required. This is what CI runs on macOS and Windows, and what you should run locally for quick iteration.
 - `task test`: the full suite, including the tests that run torrent clients against each other on localhost: the integration tests under `internal/testenv` (real clients, trackers and seeders) and the `internal/fs` tests that fetch a torrent from a seeder in the test process. None reaches the internet. The `internal/testenv` tests run in four processes side by side, as they mostly wait. CI only runs this on Linux. Expect this to take a few minutes.
@@ -46,7 +47,7 @@ The first two write `coverage.out` and a JUnit `junit-report.xml`. CI runs them 
 
 Tests gated behind `testing.Short()` are skipped by `test:short`; look for `if testing.Short() { t.Skip(...) }` at the top of a test if you're not sure which lane it runs in.
 
-## Directory Structure
+## Directory structure
 
 All packages below live under `internal/`, except the entry point:
 
@@ -64,7 +65,7 @@ All packages below live under `internal/`, except the entry point:
 - `internal/auth/`: Shared constant-time credential comparison and failed-login limit, used by both the HTTP and WebDAV servers.
 - `internal/config/`: Configuration parsing, defaults, and startup validation.
 
-## Contribution Workflow
+## Contributing
 
 1. Fork the repository.
 2. Create a new branch for your feature or bugfix.
@@ -73,7 +74,7 @@ All packages below live under `internal/`, except the entry point:
 5. Install the Git hooks once with `task hooks`: they format staged Go files on commit, lint on push, and check commit messages against Conventional Commits.
 6. Submit a Pull Request.
 
-## Continuous Integration
+## Continuous integration
 
 `.github/workflows/.index.yml` runs on pull requests, pushes to `main`, a manual run, the `auto-merged` dispatch a Dependabot merge sends, and weekly. Each job but `changes`, `mac`, `clients` and `passed` calls one of forgego's pipelines, so a run page reads `<pipeline> / <stage>`:
 
@@ -93,6 +94,6 @@ All packages below live under `internal/`, except the entry point:
 | `passed` | | On a pull request: passes when every check did, so it's the one to require. |
 | `merge` | `review`, `squash` | A Dependabot pull request: requests a review, and squash-merges it once the checks pass. |
 
-## Cross-Platform Builds
+## Builds for other platforms
 
-Distribyted can be cross-compiled, but note that `cgofuse` requires CGO. You may need a cross-compiler (like `mingw-w64` for Windows or `osxcross` for macOS) if you are building from Linux.
+distribyted can be cross-compiled, but note that `cgofuse` requires CGO. You may need a cross-compiler (like `mingw-w64` for Windows or `osxcross` for macOS) if you are building from Linux.

@@ -1,11 +1,12 @@
 ---
 title: Workflows
+description: Diagrams of signing in, adding a torrent, reading a file and opening an archive.
 weight: 5
 ---
 
-This guide illustrates how Distribyted operates and how different components interact to provide on-demand torrent access.
+What happens inside distribyted when you sign in, add a torrent, read a file or open an archive.
 
-## High-Level System Architecture
+## The parts and how they connect
 
 The following diagram shows the relationship between external interfaces, the core management layers, and the BitTorrent swarm.
 
@@ -13,12 +14,12 @@ The following diagram shows the relationship between external interfaces, the co
 graph TD
     subgraph "External Interfaces"
         UI[Web Dashboard]
-        API[qBitTorrent API]
+        API[qBittorrent API]
         FUSE[FUSE Mount]
         DAV[WebDAV]
     end
 
-    subgraph "Distribyted Core"
+    subgraph "distribyted Core"
         VFS[Virtual Filesystem - VFS]
         TS[Torrent Service]
         SM[Server Mode Manager]
@@ -44,7 +45,7 @@ graph TD
 
 ---
 
-## Workflow: Authentication (Login / Session)
+## Signing in
 
 Every request to the Web UI, native API, qBittorrent-compatible API, and HTTPFS is gated behind a session cookie, except `/login` itself and static assets. There are two ways to obtain that session, depending on the caller.
 
@@ -77,18 +78,18 @@ sequenceDiagram
 
 ---
 
-## Workflow: Adding a Torrent
+## Adding a torrent
 
 When you add a torrent via the Web UI or an automation tool like Radarr, the system follows this path:
 
 1.  **Request**: The interface (Web UI or API) sends a magnet link or torrent file to the **Torrent Service**.
 2.  **Metadata Fetch**: The system announces to trackers/DHT to find peers and download the torrent metadata (Info Dictionary).
 3.  **VFS Integration**: Once metadata is available, the **VFS** dynamically creates a virtual structure for the torrent.
-4.  **Availability**: The files instantly appear in the FUSE mount and WebDAV interface as if they were already downloaded.
+4.  **Availability**: The files appear in the FUSE mount and WebDAV interface as if they were already downloaded.
 
 ---
 
-## Workflow: Reading a File (On-Demand)
+## Reading a file
 
 This is the core "on-demand" workflow where data is streamed from the swarm as requested by an application.
 
@@ -116,11 +117,11 @@ sequenceDiagram
 3.  **Swarm Request**: The Torrent Engine requests those pieces with the highest priority from connected peers.
 4.  **Streaming**: As data arrives, it is passed back through the VFS to the requesting application.
 5.  **Readahead**: Each reader asks for one piece's length past where it reads, from 4 MiB to 64 MiB, so the next piece is on its way before a player reaches it.
-6.  **Preparing**: A file just linked into a library has its first 32 MiB and last 8 MiB downloaded with nothing reading it, and the Files page can do the same, or download a whole file, on demand.
+6.  **Preparing**: A file just linked into a library has its first 32 MiB and last 8 MiB downloaded with nothing reading it, and **Files** in the Library can do the same, or download a whole file, on demand.
 
 ---
 
-## Command & Action Workflows
+## Adding, linking and removing
 
 The following diagram maps the internal system calls and persistence steps triggered by common external actions.
 
@@ -133,7 +134,7 @@ sequenceDiagram
     participant DB as BoltDB (Persistence)
     participant Engine as Torrent Engine
 
-    Note over User, Engine: All actions below require a valid session (SID cookie) or, for WebDAV, Basic Auth —<br/>see the Authentication workflow above. Omitted from individual steps for brevity.
+    Note over User, Engine: All actions below require a valid session (SID cookie) or, for WebDAV, Basic Auth —<br/>see Signing in above. Omitted from individual steps for brevity.
 
     Note over User, Engine: Action: Add Torrent (Magnet/File)
     User->>API: Add Magnet Link (via UI/API)
@@ -156,19 +157,18 @@ sequenceDiagram
     API->>TS: Remove(Hash)
     TS->>DB: Delete Magnet Record
     TS->>VFS: Unregister Torrent
-    VFS->>VFS: Surgical Removal of File Nodes
+    VFS->>VFS: Remove that torrent's file nodes
 ```
 
-### Key Interaction Details
 - **Persistence First**: Whenever a torrent or link is added, it is first persisted to **BoltDB** before the VFS is updated. This ensures that the state is recoverable if the application crashes during metadata fetching.
 - **Dynamic VFS**: The VFS does not require a restart to show new torrents. The `TorrentService` triggers a callback that injects the new file nodes directly into the active `ContainerFs`.
-- **Surgical Removal**: When a torrent is removed, the VFS performs a "surgical removal," only deleting the specific file nodes associated with that torrent's InfoHash, leaving other routes and links intact.
+- **Only what was removed goes**: When a torrent is removed, the VFS deletes only the file nodes associated with that torrent's InfoHash, leaving other routes and links intact.
 
 ---
 
-## Workflow: On-the-Fly Archive Mounting
+## Opening an archive
 
-Distribyted can treat compressed archives as folders. This involves a "nested" filesystem interaction.
+distribyted shows a `.zip`, `.rar` or `.7z` as a folder. A file in it is extracted to a temporary file as it is read.
 
 ```mermaid
 sequenceDiagram
@@ -188,15 +188,15 @@ sequenceDiagram
     User->>AFS: Read "internal_file.txt"
     AFS->>TFS: Request compressed byte range
     TFS->>Engine: Fetch specific pieces from swarm
-    AFS->>AFS: Decompress stream on-the-fly
-    AFS-->>User: Deliver decrypted/decompressed data
+    AFS->>AFS: Extract that file to a temporary one
+    AFS-->>User: Deliver what was read
 ```
 
 ---
 
-## Workflow: Cache Lifecycle (LRU)
+## The cache
 
-To keep local disk usage low, Distribyted uses a **Least Recently Used (LRU)** cache.
+To keep local disk usage low, distribyted uses a **Least Recently Used (LRU)** cache.
 
 1.  **Incoming Data**: As pieces arrive from the swarm, they are written to the `metadata/cache` folder.
 2.  **Usage**: The system tracks which pieces are being accessed by the VFS.

@@ -1,5 +1,6 @@
 ---
-title: Getting Started
+title: Getting started
+description: Run distribyted with Docker or from a binary, and open torrents as files.
 weight: 1
 ---
 
@@ -22,7 +23,7 @@ files and links.
 
 To see torrents as a folder, distribyted needs a FUSE driver:
 
-- **Linux:** the `fuse` or `fuse3` package.
+- **Linux:** the `fuse` or `fuse3` package. The container image has it already.
 - **Windows:** [WinFsp](https://github.com/winfsp/winfsp).
 - **macOS:** [macFUSE](https://osxfuse.github.io/).
 
@@ -30,8 +31,31 @@ WebDAV, HTTP and the web interface need nothing extra.
 
 ## Run it
 
-Download a binary from the [releases page](https://github.com/Apollogeddon/distribyted/releases),
-or run the container image `ghcr.io/apollogeddon/distribyted`. Then start it with a
+### With Docker
+
+Needs a Linux host, as the files are shown through FUSE. Make a folder that the image's user can write to, then start it:
+
+```bash
+mkdir -p data && sudo chown 100:101 data
+```
+
+```bash
+docker run -d --name distribyted \
+  --device /dev/fuse --cap-add SYS_ADMIN \
+  -p 4444:4444 -v ./data:/distribyted-data:rshared \
+  ghcr.io/apollogeddon/distribyted:latest
+```
+
+The configuration file is then `data/config/config.yaml`, and your files are in `data/mount`. If that stays empty:
+
+- **AppArmor blocks the mount** on Debian and Ubuntu. Add `--security-opt apparmor=unconfined`.
+- **`:rshared` is what shows the files outside the container.** Give it to every other container that reads them too, such as Plex, or use `:rslave` there.
+
+For WebDAV, publish port `36911` as well.
+
+### From a binary
+
+Download it from the [releases page](https://github.com/Apollogeddon/distribyted/releases), then start it with a
 configuration file:
 
 ```bash

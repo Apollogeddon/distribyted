@@ -1,5 +1,6 @@
 ---
 title: Web interface
+description: What the pages of the web interface show, and what you can do on each.
 weight: 2
 ---
 
