@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.1](https://github.com/Apollogeddon/distribyted/compare/v1.11.0...v1.11.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* Wait for the files to be chosen before a new torrent counts as complete ([#234](https://github.com/Apollogeddon/distribyted/issues/234)) ([a501e42](https://github.com/Apollogeddon/distribyted/commit/a501e42daa28bdf7f12c373a0731278f42557405))
+
 ## [1.11.0](https://github.com/Apollogeddon/distribyted/compare/v1.10.2...v1.11.0) (2026-12-30)
 
 
