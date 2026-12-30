@@ -71,6 +71,11 @@ def listed(**params):
     return [t.hash for t in qb.torrents_info(**params)]
 
 
+# not complete until their files are chosen, or some seconds later
+states = {t.hash: t.state for t in qb.torrents_info()}
+equal("states at first", states, {pack: "downloading", single: "downloading", lonely: "metaDL"})
+for torrent in (pack, single):
+    qb.torrents_file_priority(torrent_hash=torrent, file_ids=[f.index for f in qb.torrents_files(torrent)], priority=1)
 states = {t.hash: t.state for t in qb.torrents_info()}
 equal("states", states, {pack: "uploading", single: "uploading", lonely: "metaDL"})
 equal("hashes", listed(torrent_hashes=[single.upper(), pack], sort="category"), [single, pack])
