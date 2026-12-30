@@ -475,6 +475,9 @@ func (s *Service) Stream(hash, route string) error {
 	if s.keeper == nil {
 		return nil
 	}
+	if k, ok := s.Keeps()[hash]; ok && k.State == KeepDone {
+		s.s.settled(hash) // an app has seen it complete, and may be importing it
+	}
 	// an add that began to save it before it was told is seen here
 	return s.keeper.stream(hash, route, func() []string { return s.routesOf(hash) })
 }

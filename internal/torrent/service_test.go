@@ -881,6 +881,16 @@ func TestService_RecordsWhenAdded(t *testing.T) {
 	require.Equal(t, int64(5<<20), first.Size)
 	require.NoError(t, svc.AddMagnet("films", magnet))
 	require.Equal(t, first.Added, stats.Brief()[0].Added)
+	settling := func(s *Stats, after time.Duration) bool {
+		s.mut.Lock()
+		defer s.mut.Unlock()
+		return s.stats(time.Now().Add(after), mockT, false).Settling
+	}
+	require.True(t, settling(stats, 0), "its files may still be chosen")
+	require.False(t, settling(stats, settleFor))
+	stats.settled(h)
+	require.NoError(t, svc.AddMagnet("films", magnet))
+	require.False(t, settling(stats, 0), "it was here already")
 
 	db.Magnets = map[string][]string{"films": {magnet}}
 	stats = NewStats()
@@ -889,6 +899,7 @@ func TestService_RecordsWhenAdded(t *testing.T) {
 	require.NoError(t, err)
 	svc.loadWg.Wait()
 	require.True(t, first.Added.Equal(stats.Brief()[0].Added))
+	require.False(t, settling(stats, 0), "nor is it new after a restart")
 
 	stats.Del("films", h)
 	require.False(t, stats.addedKnown(h))

@@ -53,6 +53,8 @@ type TorrentStats struct {
 	LastTransfer time.Time `json:"-"`
 	// Size is all its files, or 0 until its metadata arrives.
 	Size int64 `json:"-"`
+	// Settling is whether the files of a torrent just added may still be chosen.
+	Settling bool `json:"-"`
 }
 
 type byName []*TorrentStats
@@ -101,6 +103,8 @@ type Stats struct {
 	addedAt         map[string]time.Time
 	// added is when someone added each torrent, where addedAt starts again with the process
 	added map[string]time.Time
+	// settling is when the files of each torrent just added were known, until they're chosen
+	settling map[string]time.Time
 	// sizes keeps each torrent's size, as adding it up goes through every file
 	sizes map[string]int64
 }
@@ -112,6 +116,7 @@ func NewStats() *Stats {
 		previousStats:   make(map[string]*stat),
 		addedAt:         make(map[string]time.Time),
 		added:           make(map[string]time.Time),
+		settling:        make(map[string]time.Time),
 		sizes:           make(map[string]int64),
 	}
 }
@@ -153,6 +158,23 @@ func (s *Stats) SetAdded(hash string, at time.Time) {
 	s.added[hash] = at
 }
 
+// settleFor is how long the files of a torrent just added can be chosen before it counts as complete.
+// Radarr and Sonarr list the folder of one that's complete at once, and import all that was in it then.
+const settleFor = 15 * time.Second
+
+// settle starts that time for a torrent, and settled ends it.
+func (s *Stats) settle(hash string, now time.Time) {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	s.settling[hash] = now
+}
+
+func (s *Stats) settled(hash string) {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	delete(s.settling, hash)
+}
+
 func (s *Stats) addedKnown(hash string) bool {
 	s.mut.Lock()
 	defer s.mut.Unlock()
@@ -178,6 +200,7 @@ func (s *Stats) Del(route, hash string) {
 	delete(s.previousStats, hash)
 	delete(s.addedAt, hash)
 	delete(s.added, hash)
+	delete(s.settling, hash)
 	delete(s.sizes, hash)
 }
 
@@ -360,6 +383,8 @@ func (s *Stats) stats(now time.Time, t fs.Torrent, chunks bool) *TorrentStats {
 		return &TorrentStats{}
 	}
 	ts.Loaded = s.addedAt[hash]
+	at, fresh := s.settling[hash]
+	ts.Settling = fresh && now.Sub(at) < settleFor
 	ts.AgeSeconds = now.Sub(ts.Loaded).Seconds()
 	cur := prev
 	// sample at most every gap; a sooner read gets the latest sample unchanged

@@ -514,6 +514,7 @@ func (s *Service) recordAdded(hash string, already bool) {
 	}
 	now := time.Now()
 	s.s.SetAdded(hash, now)
+	s.s.settle(hash, now)
 	if err := s.db.SaveAdded(hash, now); err != nil {
 		s.log.Warn().Err(err).Str(dlog.KeyHash, hash).Msg("saving when the torrent was added")
 	}
@@ -677,6 +678,9 @@ func (s *Service) saveInfoWhenGot(t fs.Torrent) {
 	}
 	select {
 	case <-t.GotInfo():
+		if hash := t.InfoHash().HexString(); s.has(hash) {
+			s.s.settle(hash, time.Now())
+		}
 		s.saveInfo(t)
 	case <-closed:
 	case <-s.ctx.Done():

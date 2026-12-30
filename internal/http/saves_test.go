@@ -337,3 +337,20 @@ func TestQBitTorrentSetLocation_KnowsThePlacesInTheMount(t *testing.T) {
 		require.Equal(t, c.saved, saved, "%+v", c)
 	}
 }
+
+// An app that lists the folder before the files are chosen would import all of them.
+func TestQBitTorrent_Settling(t *testing.T) {
+	tor := sizedTorrent(1, 0)
+	ts := &dtorrent.TorrentStats{Hash: tor.hash.HexString(), Settling: true}
+	q := newQBitTorrent(tor, ts, "tv", "/mnt", nil)
+	require.Equal(t, "downloading", q.State)
+	require.Zero(t, q.Progress)
+	require.Equal(t, []int64{1 << 30, 1 << 30, 0, -1, qBitNoEta}, []int64{q.Size, q.AmountLeft, q.Completed, q.CompletionOn, q.Eta})
+	require.True(t, qBitFilterMatches("downloading", q.State))
+
+	ts.Settling = false
+	q = newQBitTorrent(tor, ts, "tv", "/mnt", nil)
+	require.Equal(t, "uploading", q.State)
+	require.InDelta(t, 1, q.Progress, 0)
+	require.Zero(t, q.AmountLeft)
+}

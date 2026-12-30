@@ -480,7 +480,7 @@ func TestKeep_DeletingTheTorrentLeavesTheFiles(t *testing.T) {
 	e.setLocation(other, e.folder)
 	e.waitState(other, "error")
 	require.NoError(t, e.app.Service.StopKeep(other))
-	require.Equal(t, "uploading", e.info(other).State)
+	e.waitState(other, "uploading")
 	require.Equal(t, "/fuse/"+keepRoute, e.info(other).SavePath)
 	require.Len(t, e.onDisk(), 4)
 }

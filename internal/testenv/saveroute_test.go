@@ -106,7 +106,7 @@ func TestSaveRoute_RefusesWithoutItsFolder(t *testing.T) {
 	require.Empty(t, e.app.Service.Keeps())
 	require.NoDirExists(t, e.folder)
 	require.NoError(t, e.app.Service.AddTorrentMetaInfo(keepRoute, &mi), "a route that streams doesn't need it")
-	require.Equal(t, "uploading", e.info(mi.HashInfoBytes().HexString()).State)
+	e.waitState(mi.HashInfoBytes().HexString(), "uploading")
 }
 
 // Files an app has moved into its library aren't fetched again, nor is what streamed before the route
@@ -161,7 +161,7 @@ func TestSaveRoute_BesideTheSameStream(t *testing.T) {
 	e := newSaveEnv(t)
 	e.start()
 	hash, film := e.film(keepRoute, "Film", 106, 3<<20)
-	require.Equal(t, "uploading", e.info(hash).State)
+	e.waitState(hash, "uploading")
 	mi, err := e.seeder.AddPack("Film", []PackFile{{Path: []string{"film.mkv"}, Content: film}}, keepPiece)
 	require.NoError(t, err)
 	save := func() {

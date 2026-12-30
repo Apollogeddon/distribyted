@@ -335,6 +335,9 @@ func newQBitTorrent(t fs.Torrent, ts *torrent.TorrentStats, category, fusePath s
 		qbt.Progress = 1.0
 		qbt.CompletionOn = qbt.AddedOn
 		qbt.Size, qbt.TotalSize, qbt.Completed, qbt.Downloaded = size, size, size, size
+		if ts.Settling && !kept {
+			qbt.settle()
+		}
 		if kept {
 			qbt.keep(k)
 		}
@@ -343,6 +346,14 @@ func newQBitTorrent(t fs.Torrent, ts *torrent.TorrentStats, category, fusePath s
 		}
 	}
 	return qbt
+}
+
+// settle describes a torrent whose files may still be chosen as one that has only started, as an app imports
+// everything that's in the folder of a complete one, also what is left out of it a moment later.
+func (q *qBitTorrent) settle() {
+	q.State = qBitStateDownloading
+	q.Progress, q.Completed, q.Downloaded = 0, 0, 0
+	q.AmountLeft, q.CompletionOn, q.Eta = q.Size, -1, qBitNoEta
 }
 
 // keep describes a torrent saved to disk as qBittorrent does one it moves: in the old place

@@ -59,7 +59,9 @@ func TestService_ListFiles(t *testing.T) {
 
 	s := start()
 	require.Equal(t, []string{"E1.mkv", "E2.mkv", "E3.mkv"}, listed(s, "tv"))
+	require.True(t, s.s.Brief()[0].Settling)
 	require.NoError(t, s.ListFiles(hash, []int{0, 1, 2}, false))
+	require.False(t, s.s.Brief()[0].Settling, "they're chosen")
 	require.NoError(t, s.ListFiles(hash, []int{1}, true))
 	require.Equal(t, []string{"E2.mkv"}, listed(s, "tv"))
 	files, err := s.Files(hash)
