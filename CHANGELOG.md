@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/Apollogeddon/distribyted/compare/v1.11.1...v1.12.0) (2027-01-01)
+
+
+### Features
+
+* Add a Setup page, speed limits and pausing ([#236](https://github.com/Apollogeddon/distribyted/issues/236)) ([08078a3](https://github.com/Apollogeddon/distribyted/commit/08078a3d1175ac8120dc310b12bc9d74a2663884))
+
 ## [1.11.1](https://github.com/Apollogeddon/distribyted/compare/v1.11.0...v1.11.1) (2026-12-30)
 
 
