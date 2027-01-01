@@ -26,7 +26,7 @@ func TestQBitCompatibility(t *testing.T) {
 		HTTPGlobal: &config.HTTPGlobal{Port: 4444},
 		Torrent:    &config.TorrentGlobal{DisableIPv6: true},
 	}
-	router.GET("/api/v2/app/preferences", qBitAppPreferencesHandler(rootConf, "/tmp/mount"))
+	router.GET("/api/v2/app/preferences", qBitAppPreferencesHandler(rootConf, session{ch: config.Of(rootConf)}, "/tmp/mount"))
 
 	t.Run("AppVersion", func(t *testing.T) {
 		w := httptest.NewRecorder()

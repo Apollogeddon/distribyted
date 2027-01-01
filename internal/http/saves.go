@@ -59,6 +59,10 @@ func newSaveView(k torrent.Kept, title, href string) saveView {
 	case torrent.KeepFailed:
 		v.Level, v.Label = "error", k.Problem
 	default:
+		if k.Paused {
+			v.Label = fmt.Sprintf("Paused at %d%%", v.Percent)
+			break
+		}
 		v.Label = fmt.Sprintf("Saving to disk %d%%", v.Percent)
 		if k.Waiting && k.Done == 0 {
 			v.Label = "Waiting to be saved"

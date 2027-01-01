@@ -55,6 +55,8 @@ type TorrentStats struct {
 	Size int64 `json:"-"`
 	// Settling is whether the files of a torrent just added may still be chosen.
 	Settling bool `json:"-"`
+	// Paused is whether it's paused (Service.Pause).
+	Paused bool `json:"-"`
 }
 
 type byName []*TorrentStats
@@ -106,7 +108,8 @@ type Stats struct {
 	// settling is when the files of each torrent just added were known, until they're chosen
 	settling map[string]time.Time
 	// sizes keeps each torrent's size, as adding it up goes through every file
-	sizes map[string]int64
+	sizes  map[string]int64
+	pauses pauses
 }
 
 func NewStats() *Stats {
@@ -385,6 +388,7 @@ func (s *Stats) stats(now time.Time, t fs.Torrent, chunks bool) *TorrentStats {
 	ts.Loaded = s.addedAt[hash]
 	at, fresh := s.settling[hash]
 	ts.Settling = fresh && now.Sub(at) < settleFor
+	ts.Paused = s.pauses.has(hash)
 	ts.AgeSeconds = now.Sub(ts.Loaded).Seconds()
 	cur := prev
 	// sample at most every gap; a sooner read gets the latest sample unchanged

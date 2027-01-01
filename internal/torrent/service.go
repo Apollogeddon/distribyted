@@ -124,7 +124,8 @@ type Service struct {
 	loaders []loader.Loader
 	db      loader.LoaderAdder
 	// keeper saves torrents to disk, once KeepCopies was called
-	keeper *keeper
+	keeper     *keeper
+	keepLimits atomic.Pointer[KeepLimits]
 
 	log                     zerolog.Logger
 	addTimeout, readTimeout int
@@ -291,6 +292,12 @@ func (s *Service) SetReadTimeout(t int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.readTimeout = t
+}
+
+func (s *Service) addWait() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Duration(s.addTimeout) * time.Second
 }
 
 func (s *Service) SetAddTimeout(t int) {
@@ -784,7 +791,7 @@ func (s *Service) addTorrent(p *pendingAdd, add func() (fs.Torrent, error), stor
 	if t.Info() == nil {
 		s.log.Info().Str(dlog.KeyHash, hash).Msg("getting torrent info")
 		select {
-		case <-time.After(time.Duration(s.addTimeout) * time.Second):
+		case <-time.After(s.addWait()):
 			s.log.Warn().Str(dlog.KeyHash, hash).Msg("timeout getting torrent info")
 			// one the database already has goes on waiting: left out, it would be tried at every
 			// start, yet no app could see it to remove it
@@ -831,6 +838,7 @@ func (s *Service) addTorrent(p *pendingAdd, add func() (fs.Torrent, error), stor
 	if err != nil {
 		return err
 	}
+	s.pauseUpload(hash, t)
 
 	name := "unknown"
 	if t.Info() != nil {
@@ -996,6 +1004,7 @@ func (s *Service) takeOut(r, h string) ([]func(string), error) {
 		s.log.Warn().Err(err).Str(dlog.KeyHash, h).Msg("forgetting which of the torrent's files aren't listed")
 	}
 	s.forgetAdded(h)
+	s.forgetPause(h)
 	s.mu.Lock()
 	delete(s.peersOffered, h)
 	s.mu.Unlock()

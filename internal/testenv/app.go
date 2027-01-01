@@ -25,6 +25,7 @@ import (
 	atorrent "github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/storage"
 	"github.com/rs/zerolog/log"
+	"gopkg.in/yaml.v3"
 )
 
 // noopBEP44Store is a bep44.Store that does nothing.
@@ -392,7 +393,23 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 	}
 	id, _ := dtorrent.GetOrCreatePeerID(idPath)
 
-	clientOpts := []func(*atorrent.ClientConfig){func(cc *atorrent.ClientConfig) { cc.KeepAliveTimeout = writerWakeInterval }}
+	// the settings as cmd/distribyted has them, from a file with what this app is configured with
+	settingsPath := filepath.Join(actualTempDir, "config.yaml")
+	b, err := yaml.Marshal(conf)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(settingsPath, b, 0o600); err != nil {
+		return nil, err
+	}
+	ch := config.NewHandler(settingsPath)
+	if _, err := ch.Get(); err != nil {
+		return nil, err
+	}
+	speed := dtorrent.NewSpeed(filepath.Join(actualTempDir, "speed.json"))
+	speed.Set(ch.Now().Torrent)
+
+	clientOpts := []func(*atorrent.ClientConfig){speed.Limit, func(cc *atorrent.ClientConfig) { cc.KeepAliveTimeout = writerWakeInterval }}
 	if httpDialContext != nil {
 		clientOpts = append(clientOpts, func(cc *atorrent.ClientConfig) { cc.HTTPDialContext = httpDialContext })
 	}
@@ -433,6 +450,14 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 		tm,
 	)
 
+	if err := ts.KeepPauses(filepath.Join(actualTempDir, "paused.json")); err != nil {
+		return nil, err
+	}
+	ts.SetKeepLimits(dtorrent.KeepLimitsOf(ch.Now().Torrent))
+	ch.OnChange(func(now *config.Root) {
+		speed.Set(now.Torrent)
+		ts.SetKeepLimits(dtorrent.KeepLimitsOf(now.Torrent))
+	})
 	for _, o := range opts {
 		if o.keep != nil {
 			if err := ts.KeepCopies(pieces, *o.keep); err != nil {
@@ -508,9 +533,7 @@ func newTestApp(tempDir string, limit *int64, inMemory bool, disableDefaultDiale
 
 	httpfs := dtorrent.NewHTTPFS(cfs)
 
-	ch := config.NewHandler("")
-
-	h, err := dhttp.NewHandler(pieces, ss, ts, ch, nil, httpfs, "", conf, "/fuse", cfs)
+	h, err := dhttp.NewHandler(pieces, ss, ts, ch, nil, httpfs, "", conf, "/fuse", cfs, dhttp.WithSpeed(speed))
 	if err != nil {
 		return nil, err
 	}

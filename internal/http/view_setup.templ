@@ -1,0 +1,162 @@
+package http
+
+templ setupView(p setupPage) {
+	@page("Setup", "setup") {
+		@setupBody(p)
+	}
+}
+
+// setupBody is the whole page below the banners, which every action on it answers with.
+templ setupBody(p setupPage) {
+	<div id="setup" class="setup">
+		<div class="page-header setup-header">
+			<h1>Setup</h1>
+			<div class="setup-actions">
+				if p.Slower != nil {
+					if p.Slower.On {
+						@setupAction("/setup/slower", "false", "gauge", "Faster", p.Slower.Question)
+					} else if len(p.Slower.Inputs) > 0 {
+						<button type="button" class="btn btn-secondary" data-open-dialog="slower">
+							@icon("turtle")
+							Slower
+						</button>
+					} else {
+						@setupAction("/setup/slower", "true", "turtle", "Slower", p.Slower.Question)
+					}
+				}
+				if p.Paused {
+					@setupAction("/setup/pause", "false", "play", "Resume", "Resume saving to disk and uploading?")
+				} else {
+					@setupAction("/setup/pause", "true", "pause", "Pause", "Pause saving to disk and uploading? What's being played goes on.")
+				}
+			</div>
+		</div>
+		<p class="setup-key">
+			<span>
+				@icon("lock")
+				Set in the config file
+			</span>
+		</p>
+		if p.Error != "" {
+			<div class="alert alert-danger" role="alert">
+				@icon("triangle-alert")
+				<span>{ p.Error }</span>
+			</div>
+		}
+		if p.Locked {
+			@setupCards(p)
+		} else {
+			<form hx-post="/setup" hx-target="#setup" hx-swap="outerHTML" hx-confirm="Save these settings? Some only change after a restart." data-confirm-title="Save" data-confirm-label="Save it">
+				@setupCards(p)
+				<div class="setup-save">
+					<button type="submit" class="btn btn-primary">Save it</button>
+					<a class="btn btn-secondary" href="/setup">Cancel</a>
+				</div>
+			</form>
+		}
+		if p.Slower != nil && len(p.Slower.Inputs) > 0 {
+			<dialog id="slower" class="small" aria-labelledby="slower-title">
+				@dialogHead("slower-title", "Slow down?")
+				<form hx-post="/setup/slower" hx-target="#setup" hx-swap="outerHTML" class="setup-card setup-slower">
+					<p>What's being played slows down too. Save it to use these in the slower hours only.</p>
+					<dl>
+						for _, in := range p.Slower.Inputs {
+							<div>
+								<dt>{ in.Label }</dt>
+								<dd>
+									@setupSelect(in)
+								</dd>
+							</div>
+						}
+					</dl>
+					<div class="setup-save">
+						<button type="submit" class="btn btn-primary" name="on" value="true">Slower</button>
+						<button type="submit" class="btn btn-secondary">Save it</button>
+						<button type="button" class="btn btn-secondary" data-close-dialog>Cancel</button>
+					</div>
+				</form>
+			</dialog>
+		}
+	</div>
+}
+
+templ setupAction(url, on, iconName, label, question string) {
+	<form hx-post={ url } hx-target="#setup" hx-swap="outerHTML" hx-confirm={ question } data-confirm-title={ label } data-confirm-label={ label }>
+		<input type="hidden" name="on" value={ on }/>
+		<button type="submit" class="btn btn-secondary">
+			@icon(iconName)
+			{ label }
+		</button>
+	</form>
+}
+
+templ setupCards(p setupPage) {
+	<div class="setup-cards">
+		for _, c := range p.Cards {
+			<section class="card setup-card">
+				<h2>
+					@icon(c.Icon)
+					{ c.Title }
+				</h2>
+				<dl>
+					for _, r := range c.Rows {
+						@setupRowView(r, !p.Locked)
+					}
+				</dl>
+			</section>
+		}
+	</div>
+	if len(p.Routes) > 0 {
+		<section class="card setup-card setup-routes">
+			<h2>
+				@icon("folders")
+				Routes
+				if !p.Locked {
+					@setupMark("lock", "Set in the config file")
+				}
+			</h2>
+			<ul>
+				for _, r := range p.Routes {
+					<li><strong>{ r.Name }</strong> <span>{ r.Value }</span></li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+templ setupMark(iconName, means string) {
+	@icon(iconName, "setup-mark")
+	<span class="sr-only">{ means }</span>
+}
+
+templ setupRowView(r setupRow, mixed bool) {
+	<div>
+		<dt>
+			{ r.Name }
+			if r.Waits {
+				<small>After a restart</small>
+			}
+		</dt>
+		<dd>
+			if r.Note != "" {
+				<small>{ r.Note }</small>
+			}
+			if r.Input != nil {
+				@setupSelect(*r.Input)
+			} else {
+				<span>{ r.Value }</span>
+				if mixed {
+					@setupMark("lock", "Set in the config file")
+				}
+			}
+		</dd>
+	</div>
+}
+
+templ setupSelect(in setupInput) {
+	<select class="input" name={ in.Name } aria-label={ in.Label }>
+		for _, o := range in.Options {
+			<option value={ o.Value } selected?={ o.Value == in.Value }>{ o.Label }</option>
+		}
+	</select>
+}

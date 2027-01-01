@@ -41,6 +41,8 @@ type mockTorrentService struct {
 	removedFor             []string // the routes RemoveFor was given
 	retried, stopped       []string
 	streamed               []string
+	paused, resumed        []string
+	pauseErr               error
 	routes                 map[string][]string
 }
 
@@ -54,6 +56,16 @@ func (m *mockTorrentService) RemoveFor(route, h string, files bool) error {
 		return m.removeWithFilesFunc(h)
 	}
 	return m.removeFromHashOnlyFunc(h)
+}
+
+func (m *mockTorrentService) Pause(hashes []string) error {
+	m.paused = append(m.paused, hashes...)
+	return m.pauseErr
+}
+
+func (m *mockTorrentService) Resume(hashes []string) error {
+	m.resumed = append(m.resumed, hashes...)
+	return m.pauseErr
 }
 
 func (m *mockTorrentService) RetryKeep(h string) error {
@@ -1273,7 +1285,7 @@ func TestQBitTorrentsMockHandler(t *testing.T) {
 	assert.NoError(t, err)
 
 	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodPost, "/api/v2/torrents/pause", nil)
+	req, _ := http.NewRequest(http.MethodPost, "/api/v2/torrents/addTags", nil)
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
@@ -1287,7 +1299,7 @@ func TestWebHandlers(t *testing.T) {
 	r, err := NewHandler(nil, ss, nil, nil, nil, nil, "", conf, "", nil)
 	assert.NoError(t, err)
 
-	paths := []string{"/", "/routes", "/logs", "/servers"}
+	paths := []string{"/", "/routes", "/setup", "/logs", "/servers"}
 	for _, path := range paths {
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, path, nil)

@@ -93,6 +93,7 @@ type copyRun struct {
 	peersKnown bool  // whether those that send it are saved already
 
 	hungryAt, savedAt, sweptAt, progressAt time.Time
+	gaveWay                                bool // nothing is asked for while anything is played (KeepLimits.StreamsFirst)
 }
 
 func (k *keeper) run(ctx context.Context, j *keepJob, t dfs.Torrent) error {
@@ -370,7 +371,7 @@ func (r *copyRun) unfinished(piece int) bool {
 func (r *copyRun) checkSpace() error {
 	r.k.spacing.Lock()
 	defer r.k.spacing.Unlock()
-	need := r.d.unwritten() + spareSpace
+	need := r.d.unwritten() + r.k.limits().SpaceLeft
 	if have, ok := r.k.free(r.d.location); ok {
 		have = max(have-r.k.spoken(r.j), 0)
 		if have < need {
@@ -465,8 +466,8 @@ func (r *copyRun) fetch(ctx context.Context) error {
 	return r.sync()
 }
 
-// holdsBack reports whether nothing is asked for, as someone watching ran short.
-func (r *copyRun) holdsBack() bool { return time.Since(r.hungryAt) < keepBackOff }
+// holdsBack reports whether nothing is asked for, as someone watching ran short or comes first.
+func (r *copyRun) holdsBack() bool { return r.gaveWay || time.Since(r.hungryAt) < keepBackOff }
 
 func stallFor(peers int) time.Duration {
 	if peers == 0 {
@@ -539,7 +540,7 @@ func (r *copyRun) ask(ctx context.Context) error {
 	window, pieces := int64(keepWindow), keepWindowPieces
 	if capacity, ok := r.k.cache.capacity(); ok {
 		// the client asks for no more than the cache holds, even of what doesn't go there
-		window = min(window, capacity/(4*keepAtOnce))
+		window = min(window, capacity/int64(4*max(r.k.limits().AtOnce, 1)))
 	}
 	playing, hungry := r.k.playback()
 	if hungry {
@@ -548,6 +549,7 @@ func (r *copyRun) ask(ctx context.Context) error {
 	if playing {
 		pieces = 1
 	}
+	r.gaveWay = playing && r.k.limits().StreamsFirst
 	if r.holdsBack() {
 		pieces = 0
 	}
@@ -629,7 +631,7 @@ func (r *copyRun) write(i int) (bool, error) {
 	if !right(r.k.cache.readPiece(hash, b)) && !right(r.d.readEdgeAt(i, b, 0) == nil) {
 		return false, nil
 	}
-	if have, ok := r.k.free(r.d.location); ok && have < int64(len(b))+spareSpace/2 {
+	if have, ok := r.k.free(r.d.location); ok && have < int64(len(b))+r.k.limits().floor() {
 		return false, problemf(errNoRoom, "The disk is full")
 	}
 	segs := r.plan.segments(i)
@@ -677,10 +679,10 @@ func (r *copyRun) check(ctx context.Context) (wrong int, err error) {
 	return wrong, nil
 }
 
-// yield waits while someone playing is short of data: the disk is theirs first, too.
+// yield waits while someone playing is short of data, or comes first: the disk is theirs, too.
 func (r *copyRun) yield(ctx context.Context) error {
 	for {
-		if _, hungry := r.k.playback(); !hungry {
+		if playing, hungry := r.k.playback(); !hungry && (!playing || !r.k.limits().StreamsFirst) {
 			return ctx.Err()
 		}
 		select {
