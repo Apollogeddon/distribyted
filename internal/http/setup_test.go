@@ -167,7 +167,7 @@ func TestQBit_PausedIsNeitherFailedNorRemovable(t *testing.T) {
 }
 
 func TestSetup_Changes(t *testing.T) {
-	e := newSetupEnv(t, "  save_at_once: 2\n  save_folders: [/films]\n", "routes:\n  - {name: films}\n")
+	e := newSetupEnv(t, "  save_at_once: 2\n  save_folders: ["+filepath.ToSlash(t.TempDir())+"]\n", "routes:\n  - {name: films}\n")
 	page := e.get("/setup")
 	require.Contains(t, page, `name="torrent.download_limit"`)
 	require.NotContains(t, page, `name="torrent.save_at_once"`)
