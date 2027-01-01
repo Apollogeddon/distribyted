@@ -69,7 +69,7 @@ func qBitAppVersionHandler(c *gin.Context) {
 	c.String(http.StatusOK, "v4.3.5")
 }
 
-func qBitAppPreferencesHandler(conf *config.Root, fusePath string) gin.HandlerFunc {
+func qBitAppPreferencesHandler(conf *config.Root, se session, fusePath string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Mocked preferences for compatibility
 		pref := gin.H{
@@ -77,8 +77,6 @@ func qBitAppPreferencesHandler(conf *config.Root, fusePath string) gin.HandlerFu
 			"temp_path_enabled":         false,
 			"listen_port":               8999,
 			"upnp":                      false,
-			"dl_limit":                  0,
-			"up_limit":                  0,
 			"max_connects":              500,
 			"max_connects_per_torrent":  100,
 			"max_uploads":               -1,
@@ -89,6 +87,8 @@ func qBitAppPreferencesHandler(conf *config.Root, fusePath string) gin.HandlerFu
 			"mail_notification_enabled": false,
 		}
 
+		se.preferences(pref)
+
 		if conf.HTTPGlobal != nil {
 			pref["web_ui_port"] = conf.HTTPGlobal.Port
 		}
@@ -98,18 +98,17 @@ func qBitAppPreferencesHandler(conf *config.Root, fusePath string) gin.HandlerFu
 			pref["ipv6_enabled"] = !conf.Torrent.DisableIPv6
 			// Radarr and Sonarr refuse a magnet without trackers unless DHT is on
 			pref["dht"] = !conf.Torrent.DisableDHT
+			pref["upnp"] = !conf.Torrent.DisableUPnP
+			if n := conf.Torrent.MaxConnsPerTorrent; n > 0 {
+				pref["max_connects_per_torrent"] = n
+			}
 		}
 
 		c.JSON(http.StatusOK, pref)
 	}
 }
 
-func qBitAppSetPreferencesHandler(c *gin.Context) {
-	// Dummy set preferences, always success
-	c.String(http.StatusOK, "Ok.")
-}
-
-func qBitTransferInfoHandler(ss *torrent.Stats) gin.HandlerFunc {
+func qBitTransferInfoHandler(ss *torrent.Stats, se session) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		torrents := ss.GetAllTorrents()
 		var totalDownloadData int64
@@ -129,19 +128,16 @@ func qBitTransferInfoHandler(ss *torrent.Stats) gin.HandlerFunc {
 			upSpeed = int64(float64(gs.UploadedBytes) / gs.TimePassed)
 		}
 
-		c.JSON(http.StatusOK, gin.H{
-			"connection_status":    "connected",
-			"dht_nodes":            0,
-			"dl_info_data":         totalDownloadData,
-			"dl_info_speed":        dlSpeed,
-			"dl_rate_limit":        0,
-			"up_info_data":         totalUploadData,
-			"up_info_speed":        upSpeed,
-			"up_rate_limit":        0,
-			"refresh_interval":     2000,
-			"queueing_enabled":     false,
-			"use_alt_speed_limits": false,
-		})
+		c.JSON(http.StatusOK, se.transfer(gin.H{
+			"connection_status": "connected",
+			"dht_nodes":         0,
+			"dl_info_data":      totalDownloadData,
+			"dl_info_speed":     dlSpeed,
+			"up_info_data":      totalUploadData,
+			"up_info_speed":     upSpeed,
+			"refresh_interval":  2000,
+			"queueing_enabled":  false,
+		}))
 	}
 }
 
@@ -240,7 +236,7 @@ func qBitTorrentsRemoveCategoriesHandler(cs *categoryStore) gin.HandlerFunc {
 }
 
 func qBitTorrentsMockHandler(c *gin.Context) {
-	// A generic mock handler for endpoints like pause, resume, setCategory, addTags.
+	// A generic mock handler for endpoints like setCategory, addTags.
 	c.String(http.StatusOK, "")
 }
 
@@ -259,6 +255,8 @@ const (
 	qBitStateDownloading = "downloading"
 	qBitStateStalled     = "stalledDL"
 	qBitStateSaved       = "pausedUP"
+	// qBitStatePaused is any that's paused before all of it is here
+	qBitStatePaused = "pausedDL"
 
 	// qBitNoEta is the time left when that can't be told
 	qBitNoEta = 8640000
@@ -344,6 +342,9 @@ func newQBitTorrent(t fs.Torrent, ts *torrent.TorrentStats, category, fusePath s
 		if saves {
 			qbt.download(k)
 		}
+	}
+	if ts.Paused {
+		qbt.pause()
 	}
 	return qbt
 }
@@ -438,13 +439,15 @@ func qBitInt(c *gin.Context, key string) int64 {
 func qBitFilterMatches(filter, state string) bool {
 	switch filter {
 	case "downloading":
-		return state == qBitStateMetadata || state == qBitStateQueued || state == qBitStateDownloading || state == qBitStateStalled
+		return state == qBitStateMetadata || state == qBitStateQueued || state == qBitStateDownloading || state == qBitStateStalled || state == qBitStatePaused
 	case "seeding":
 		return state == qBitStateReady
 	case "completed":
 		return state == qBitStateReady || state == qBitStateSaved
 	case "paused", "stopped":
-		return state == qBitStateSaved
+		return state == qBitStateSaved || state == qBitStatePaused
+	case "resumed", "running":
+		return state != qBitStatePaused
 	case "stalled", "stalled_downloading":
 		return state == qBitStateStalled
 	case "moving":
@@ -454,7 +457,7 @@ func qBitFilterMatches(filter, state string) bool {
 	case "inactive", "stalled_uploading", "checking":
 		return false // no torrent here is ever in such a state
 	default:
-		return true // all, resumed, running and active among them
+		return true // all and active among them
 	}
 }
 
@@ -955,7 +958,7 @@ func qBitTorrentsDeleteHandler(s torrentService, who *askers) gin.HandlerFunc {
 	}
 }
 
-func qBitSyncMaindataHandler(ss *torrent.Stats, s keepLister, cs *categoryStore, routes []*config.Route, fusePath string) gin.HandlerFunc {
+func qBitSyncMaindataHandler(ss *torrent.Stats, s keepLister, se session, cs *categoryStore, routes []*config.Route, fusePath string) gin.HandlerFunc {
 	folders := config.SaveFolders(routes)
 	return func(c *gin.Context) {
 		categories := make(map[string]gin.H)
@@ -1003,19 +1006,16 @@ func qBitSyncMaindataHandler(ss *torrent.Stats, s keepLister, cs *categoryStore,
 			globalUpSpeed = int64(float64(gs.UploadedBytes) / gs.TimePassed)
 		}
 
-		serverState := gin.H{
-			"connection_status":    "connected",
-			"dht_nodes":            0,
-			"dl_info_data":         totalDownloadData,
-			"dl_info_speed":        globalDlSpeed,
-			"dl_rate_limit":        0,
-			"up_info_data":         totalUploadData,
-			"up_info_speed":        globalUpSpeed,
-			"up_rate_limit":        0,
-			"refresh_interval":     2000,
-			"queueing_enabled":     false,
-			"use_alt_speed_limits": false,
-		}
+		serverState := se.transfer(gin.H{
+			"connection_status": "connected",
+			"dht_nodes":         0,
+			"dl_info_data":      totalDownloadData,
+			"dl_info_speed":     globalDlSpeed,
+			"up_info_data":      totalUploadData,
+			"up_info_speed":     globalUpSpeed,
+			"refresh_interval":  2000,
+			"queueing_enabled":  false,
+		})
 
 		c.JSON(http.StatusOK, gin.H{
 			"rid":          0,
@@ -1026,10 +1026,6 @@ func qBitSyncMaindataHandler(ss *torrent.Stats, s keepLister, cs *categoryStore,
 			"server_state": serverState,
 		})
 	}
-}
-
-func qBitTransferSpeedLimitsModeHandler(c *gin.Context) {
-	c.String(http.StatusOK, "0")
 }
 
 func addTorrentFile(s torrentService, category string, fh *multipart.FileHeader) error {

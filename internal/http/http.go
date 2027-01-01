@@ -55,6 +55,15 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		opt(&o)
 	}
 
+	// without what they were read from, settings can only be shown
+	if ch == nil || ch.Now() == nil {
+		ch = config.Of(conf)
+	}
+	se := session{speed: o.speed, ch: ch}
+	if se.speed == nil {
+		se.speed = torrent.NewSpeed("")
+	}
+
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.RedirectFixedPath = true
@@ -127,6 +136,11 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		pages.GET("/cache", cachePageHandler(fc, ss, s))
 		pages.GET("/cache/list", cacheListHandler(fc, ss, s))
 		pages.DELETE("/cache/torrents/:hash", cacheFreeHandler(fc, ss, s))
+		su := &setup{session: se, ss: ss, svc: s, conf: conf, fusePath: fusePath, mounted: o.mounted != nil}
+		pages.GET("/setup", su.show)
+		pages.POST("/setup", su.save)
+		pages.POST("/setup/pause", su.pause)
+		pages.POST("/setup/slower", su.slower)
 		pages.GET("/logs", logsHandler(logPath))
 		pages.GET("/logs/list", logsListHandler(logPath))
 		pages.GET("/servers", serversHandler(tss))
@@ -184,11 +198,16 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 	{
 		qbit.Any("/app/webapiVersion", qBitWebapiVersionHandler)
 		qbit.Any("/app/version", qBitAppVersionHandler)
-		qbit.Any("/app/preferences", qBitAppPreferencesHandler(conf, fusePath))
-		qbit.POST("/app/setPreferences", qBitAppSetPreferencesHandler)
-		qbit.Any("/transfer/info", qBitTransferInfoHandler(ss))
-		qbit.Any("/transfer/speedLimitsMode", qBitTransferSpeedLimitsModeHandler)
-		qbit.POST("/transfer/toggleSpeedLimitsMode", qBitTorrentsMockHandler)
+		qbit.Any("/app/preferences", qBitAppPreferencesHandler(conf, se, fusePath))
+		qbit.POST("/app/setPreferences", se.setPreferences)
+		qbit.Any("/transfer/info", qBitTransferInfoHandler(ss, se))
+		qbit.Any("/transfer/speedLimitsMode", se.speedLimitsMode)
+		qbit.POST("/transfer/setSpeedLimitsMode", se.setSpeedLimitsMode)
+		qbit.POST("/transfer/toggleSpeedLimitsMode", se.toggleSpeedLimitsMode)
+		qbit.Any("/transfer/downloadLimit", limit(se, func(r torrent.Rates) int64 { return r.Down }))
+		qbit.Any("/transfer/uploadLimit", limit(se, func(r torrent.Rates) int64 { return r.Up }))
+		qbit.POST("/transfer/setDownloadLimit", setLimit(se, "dl_limit"))
+		qbit.POST("/transfer/setUploadLimit", setLimit(se, "up_limit"))
 		qbit.Any("/torrents/info", qBitTorrentsInfoHandler(ss, s, who, fusePath))
 		qbit.Any("/torrents/properties", qBitTorrentsPropertiesHandler(ss, s, conf, fusePath))
 		qbit.Any("/torrents/files", qBitTorrentsFilesHandler(s))
@@ -198,9 +217,14 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		qbit.POST("/torrents/removeCategories", qBitTorrentsRemoveCategoriesHandler(cs))
 		qbit.POST("/torrents/setCategory", qBitTorrentsMockHandler)
 		qbit.POST("/torrents/addTags", qBitTorrentsMockHandler)
-		qbit.POST("/torrents/pause", qBitTorrentsMockHandler)
-		qbit.POST("/torrents/resume", qBitTorrentsMockHandler)
-		qbit.Any("/sync/maindata", qBitSyncMaindataHandler(ss, s, cs, conf.Routes, fusePath))
+		// qBittorrent 5 calls them stop and start
+		for _, name := range []string{"pause", "stop"} {
+			qbit.POST("/torrents/"+name, qBitTorrentsPauseHandler(s, true))
+		}
+		for _, name := range []string{"resume", "start"} {
+			qbit.POST("/torrents/"+name, qBitTorrentsPauseHandler(s, false))
+		}
+		qbit.Any("/sync/maindata", qBitSyncMaindataHandler(ss, s, se, cs, conf.Routes, fusePath))
 		qbit.POST("/torrents/add", qBitTorrentsAddHandler(s))
 		qbit.POST("/torrents/setLocation", qBitTorrentsSetLocationHandler(s, who, fusePath))
 		qbit.POST("/torrents/delete", qBitTorrentsDeleteHandler(s, who))

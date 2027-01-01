@@ -74,6 +74,21 @@ type TorrentGlobal struct {
 	// SaveFolders are the folders, and those under them, that torrents/setLocation may write a
 	// torrent's files to. With none, it's refused.
 	SaveFolders []string `yaml:"save_folders,omitempty"`
+	// SaveAtOnce is how many torrents are saved to disk at a time; 3 by default.
+	SaveAtOnce int `yaml:"save_at_once,omitempty"`
+	// SaveSpaceLeft is how many MB saving leaves free on the disk: 1024 by default, and -1 for none.
+	SaveSpaceLeft int64 `yaml:"save_space_left,omitempty"`
+	// StreamsFirst has saving to disk wait for as long as anything is played, not only when what's played
+	// runs short of data. Off by default.
+	StreamsFirst bool `yaml:"streams_first,omitempty"`
+	// DownloadLimit and UploadLimit are the most the client transfers, in KB a second. 0, the default, is no limit.
+	DownloadLimit int64 `yaml:"download_limit,omitempty"`
+	UploadLimit   int64 `yaml:"upload_limit,omitempty"`
+	// SlowerDownloadLimit and SlowerUploadLimit take their place while slower speeds are on. 0 is the same as usual.
+	SlowerDownloadLimit int64 `yaml:"slower_download_limit,omitempty"`
+	SlowerUploadLimit   int64 `yaml:"slower_upload_limit,omitempty"`
+	// SlowerHours turns slower speeds on and off by the clock, every day, such as "22:00-07:00".
+	SlowerHours string `yaml:"slower_hours,omitempty"`
 }
 
 type WebDAVGlobal struct {
@@ -90,6 +105,8 @@ type HTTPGlobal struct {
 	User        string `yaml:"user"`
 	Pass        string `yaml:"pass"`
 	DisableAuth bool   `yaml:"disable_auth,omitempty"`
+	// Setup is whether the Setup page can change what this file doesn't set: change, the default, or view.
+	Setup string `yaml:"setup,omitempty"`
 	// Pprof exposes net/http/pprof under /debug/pprof, behind the same
 	// session auth as the dashboard. Off by default: profiling endpoints
 	// (especially /debug/pprof/profile, which blocks the server for the
@@ -134,6 +151,11 @@ type Torrent struct {
 // DefaultProtectedCachePercent is the share of the piece cache kept for files' starts.
 const DefaultProtectedCachePercent = 10
 
+const (
+	DefaultSaveAtOnce    = 3
+	DefaultSaveSpaceLeft = 1024 // MB
+)
+
 func AddDefaults(r *Root) *Root {
 	if r.Torrent == nil {
 		r.Torrent = &TorrentGlobal{}
@@ -161,6 +183,14 @@ func AddDefaults(r *Root) *Root {
 
 	if r.Torrent.MaxConnsPerTorrent == 0 {
 		r.Torrent.MaxConnsPerTorrent = 25
+	}
+
+	if r.Torrent.SaveAtOnce == 0 {
+		r.Torrent.SaveAtOnce = DefaultSaveAtOnce
+	}
+
+	if r.Torrent.SaveSpaceLeft == 0 {
+		r.Torrent.SaveSpaceLeft = DefaultSaveSpaceLeft
 	}
 
 	if r.Torrent.MetadataFolder == "" {

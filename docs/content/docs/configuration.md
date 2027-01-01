@@ -6,6 +6,17 @@ weight: 3
 
 distribyted reads a YAML configuration file, by default `./distribyted-data/config/config.yaml`.
 
+What this file sets always wins. The [Setup page](../web-interface/#setup) can change most of the rest, and saves that in `settings.yaml` in the metadata folder. To have everything come from this file, set `http.setup` to `view`:
+
+```yaml
+http:
+  setup: view
+torrent:
+  slower_download_limit: 5120 # 5 MB/s
+  slower_upload_limit: 256
+  slower_hours: "18:00-23:00"
+```
+
 ## Global settings
 
 ### `http`
@@ -19,6 +30,7 @@ Configures the web dashboard and management API.
 | `user` | Username for the web interface, native API and qBittorrent-compatible API. Required unless `disable_auth` is `true`. | `admin` in the generated configuration |
 | `pass` | Password for the web interface, native API and qBittorrent-compatible API. Required unless `disable_auth` is `true`: an empty one is rejected at startup. | A random one, written to the generated configuration on first run |
 | `disable_auth` | Set to `true` to run the HTTP interface with no authentication at all. | `false` |
+| `setup` | `change` lets the [Setup page](../web-interface/#setup), and apps through the qBittorrent-compatible API, change the settings that this file doesn't set. `view` has them show every setting and change none, and ignores what was changed before, so that this file is all there is. | `change` |
 | `pprof` | Expose `net/http/pprof` under `/debug/pprof`, behind the same session auth as the dashboard. Diagnostic tool — leave off unless actively investigating goroutine/memory growth (see `read_timeout` below). | `false` |
 
 {{< callout type="warning" >}}
@@ -61,11 +73,18 @@ Core settings for the BitTorrent engine.
 | `disable_upnp` | Don't ask the router to forward the listening port (UPnP and NAT-PMP). | `false` |
 | `listen_port` | Port the torrent engine listens on for peers, over TCP and uTP. `-1` picks a random free port. | `42069` |
 | `seed` | Keep uploading a torrent to other peers once it's complete, which `servers` need to share their folders. With it off, `servers` still make magnets, but their content isn't shared with the swarm. | `false` |
+| `download_limit` | The fastest distribyted downloads, in KB a second, for everything together: what's played, what's saved and peers' messages. Below what a film needs, it stops and starts. `0` is no limit. | `0` |
+| `upload_limit` | The same for uploads. Even with `seed` off, distribyted uploads to peers it's downloading from. | `0` |
+| `slower_download_limit`, `slower_upload_limit` | Limits to switch to, in KB a second: during `slower_hours`, with **Slower** on the Setup page, or from an app, as qBittorrent's alternative speeds. `0` leaves that one as it usually is. | `0` |
+| `slower_hours` | When to switch to the slower limits every day, such as `"22:00-07:00"`. Switched by hand, it stays so until they next begin or end. They go by the time zone in the `TZ` variable, such as `TZ=Europe/London`, which is UTC in a container that doesn't set it. | (None) |
 | `ip` | Public IP to report to trackers/DHT. | (Auto-detected) |
 | `max_conns_per_torrent` | Maximum peer connections per torrent, and how many it may be dialling at once. distribyted defaults to half the torrent library's 50 established, and the library's own 25 dialling: in a swarm with many dead addresses each dial waits out its timeout, so fewer at once is slower to reach the seeders. Raise it on a fast connection if a torrent has many available peers. | `25` |
 | `protected_cache_percent` | Share of `global_cache_size` kept for the first 32 MB and last 8 MB of every file of 64 MB or more: what a player reads before it shows a frame. Only other files' starts compete for this share, so one film played through, or a library app reading every file, can't push the starts out, and everything else still opens at once. Kept in `cache-protected`, beside `cache`. `-1` turns it off; a start already cached moves between the two either way, without downloading it again. Raise it for a large library played a little of many files at a time. | `10` |
 | `probe_readahead` | Download nothing past the piece a read is in until a handle has read 8 MB in order, as a player does, then the usual readahead. A library app or `ffprobe` reading a file's header, its end and a few frames through it then costs only the pieces it reads: 40% less in the benchmark, with no change to how fast playback starts or streams (see [Benchmarking](../benchmarking/)). | `false` |
 | `save_folders` | Folders that torrents may be [saved to for good](../integration/#saving-a-torrent-to-disk) with `torrents/setLocation`, along with any folder beneath them. Each is an absolute path that must exist already, so that a disk that isn't mounted isn't written to by mistake. With none, every request is refused. The mount and `metadata_folder` are never allowed. | (None) |
+| `save_at_once` | How many torrents are saved to disk at a time. The others wait for their turn. | `3` |
+| `save_space_left` | Space to leave free on the disk torrents are saved to, in MB. Saving doesn't start without room for it, and one that's running stops once it has used 512 MB of that, or half of it when that's less. `-1` leaves none. | `1024` |
+| `streams_first` | Save nothing at all while anything is played, and until 30 seconds after. With it off, saving waits while what's played is short of data, and otherwise goes on a piece at a time. | `false` |
 | `responsive_reads` | Return reads as soon as their data has arrived, instead of waiting for the whole covering piece to finish downloading *and* pass hash verification. Substantially reduces time-to-first-byte, especially with large piece lengths (see [Benchmarking](../benchmarking/)) — but bytes may reach a reader before their integrity against the torrent's hash has been confirmed. | `false` |
 
 ### `log`

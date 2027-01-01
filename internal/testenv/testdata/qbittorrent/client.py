@@ -121,5 +121,41 @@ equal("files", files(), [(one, 1), (two, 1)])
 qb.torrents_file_priority(torrent_hash=pack, file_ids=1, priority=0)
 equal("a file left out", files(), [(one, 1), (two, 0)])
 
+# the slower speeds, and the limits of whichever are in force
+equal("slower at first", qb.transfer_speed_limits_mode(), "0")
+qb.transfer_set_download_limit(limit=3 << 20)
+qb.transfer_set_upload_limit(limit=1 << 20)
+equal("limits", (qb.transfer_download_limit(), qb.transfer_upload_limit()), (3 << 20, 1 << 20))
+qb.transfer_set_speed_limits_mode(intended_state=True)
+equal("slower", qb.transfer_speed_limits_mode(), "1")
+qb.transfer_set_download_limit(limit=512 << 10)
+prefs = qb.app_preferences()
+equal(
+    "limits in the preferences",
+    (prefs.dl_limit, prefs.up_limit, prefs.alt_dl_limit, prefs.alt_up_limit),
+    (3 << 20, 1 << 20, 512 << 10, 0),
+)
+for state in (qb.transfer_info(), qb.sync_maindata().server_state):
+    equal(
+        "limits in force",
+        (state.dl_rate_limit, state.up_rate_limit, state.use_alt_speed_limits),
+        (512 << 10, 1 << 20, True),
+    )
+qb.transfer_toggle_speed_limits_mode(intended_state=False)
+equal("usual again", qb.transfer_speed_limits_mode(), "0")
+qb.app_set_preferences({"scheduler_enabled": True, "schedule_from_hour": 23, "schedule_from_min": 0})
+equal("schedule", (qb.app_preferences().scheduler_enabled, qb.app_preferences().schedule_from_hour), (True, 23))
+qb.app_set_preferences({"scheduler_enabled": False, "dl_limit": 0, "up_limit": 0, "alt_dl_limit": 0})
+
+# paused, and on again
+qb.torrents_pause(torrent_hashes="all")
+states = {t.hash: t.state for t in qb.torrents_info()}
+equal("paused", states, {pack: "pausedUP", single: "pausedUP", lonely: "pausedDL"})
+equal("filter paused ones", sorted(listed(status_filter="paused")), sorted([pack, single, lonely]))
+qb.torrents_resume(torrent_hashes=[pack, lonely])
+states = {t.hash: t.state for t in qb.torrents_info()}
+equal("resumed", states, {pack: "uploading", single: "pausedUP", lonely: "metaDL"})
+qb.torrents_resume(torrent_hashes="all")
+
 qb.torrents_delete(torrent_hashes=[pack, lonely], delete_files=True)
 equal("deleted", listed(), [single])

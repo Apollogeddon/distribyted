@@ -8,14 +8,22 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/Apollogeddon/distribyted/web"
 	"github.com/rs/zerolog/log"
 	"gopkg.in/yaml.v3"
 )
 
+// Handler reads the configuration file, and keeps what's changed on the Setup page (Change).
 type Handler struct {
 	p string
+
+	mu sync.Mutex
+	settings
+	// started is the configuration at the start, and now is it with what was changed since
+	started, now *Root
+	onChange     func(*Root)
 }
 
 func NewHandler(path string) *Handler {
@@ -73,6 +81,7 @@ func (c *Handler) GetRaw() ([]byte, error) {
 	return f, nil
 }
 
+// Get reads the configuration: the file over what was set on the Setup page, and both over the defaults.
 func (c *Handler) Get() (*Root, error) {
 	b, err := c.GetRaw()
 	if err != nil {
@@ -86,5 +95,26 @@ func (c *Handler) Get() (*Root, error) {
 
 	conf = AddDefaults(conf)
 
+	set, err := readSettings(b, conf)
+	if err != nil {
+		return nil, err
+	}
+	if len(set.saved) > 0 {
+		with, err := set.build()
+		if err == nil {
+			err = validateNumbers(with)
+		}
+		if err != nil {
+			// a start with the file alone beats none, and the page shows what's in force
+			log.Warn().Err(err).Str("path", set.path).Msg("what was set on the Setup page can't be used, and was left out")
+			set.saved = nil
+		} else {
+			conf = with
+		}
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.settings, c.started, c.now = set, conf, conf
 	return conf, nil
 }

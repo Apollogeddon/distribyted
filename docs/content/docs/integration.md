@@ -62,13 +62,15 @@ Every route but `/login`, `/api/v2/auth/login`, `/healthz` and `/readyz` needs a
 
 ### qBittorrent-compatible API
 
-Under `/api/v2`, for Radarr, Sonarr, Prowlarr and other clients of qBittorrent. It reports itself as qBittorrent 4.3.5. Pausing or resuming a torrent, and changing its category, are accepted but do nothing: a torrent stays in the route it was added to, and only downloads what's read.
+Under `/api/v2`, for Radarr, Sonarr, Prowlarr and other clients of qBittorrent. It reports itself as qBittorrent 4.3.5. Changing a torrent's category is accepted but does nothing: a torrent stays in the route it was added to.
 
 | Route | What it does |
 | --- | --- |
 | `/auth/login`, `POST /auth/logout` | Signs in against `http.user` and `http.pass`, and out. |
-| `/app/version`, `/app/webapiVersion`, `/app/preferences` | The version and preferences a client checks, with the mount as the save path and `dht` on unless `torrent.disable_dht` turns it off. Radarr and Sonarr refuse magnets without trackers when it's off. `POST /app/setPreferences` is accepted and changes nothing. |
-| `/transfer/info`, `/transfer/speedLimitsMode` | Transfer speeds and totals, and the speed limits mode. `POST /transfer/toggleSpeedLimitsMode` is accepted and changes nothing. |
+| `/app/version`, `/app/webapiVersion`, `/app/preferences` | The version and preferences a client checks, with the mount as the save path and `dht` on unless `torrent.disable_dht` turns it off. Radarr and Sonarr refuse magnets without trackers when it's off. `POST /app/setPreferences` takes the speed limits (`dl_limit`, `up_limit`, `alt_dl_limit`, `alt_up_limit`) and the scheduler (`scheduler_enabled` and its times, every day), and leaves out the rest. |
+| `/transfer/info` | Transfer speeds and totals, and the limits in force. |
+| `/transfer/speedLimitsMode`, `POST /transfer/toggleSpeedLimitsMode`, `POST /transfer/setSpeedLimitsMode` | Whether the alternative speeds are on (`1`), and turning them on or off. They're `torrent.slower_download_limit` and `torrent.slower_upload_limit`: until one is set, turning them on slows nothing. |
+| `/transfer/downloadLimit`, `/transfer/uploadLimit`, `POST /transfer/setDownloadLimit`, `POST /transfer/setUploadLimit` | The limits in force, in bytes a second, and changing them with `limit`: the alternative ones while those are on. |
 | `/torrents/info` | The torrents, narrowed by `hashes` (`hash1\|hash2`), `category` (an empty one matches torrents without a route) and `filter`, ordered by `sort` and `reverse`, and paged by `limit` and `offset`. A torrent is `metaDL` until its metadata arrives, then `uploading`, which clients take as complete: `filter` finds the first as `downloading` and the second as `completed` or `seeding`. One being saved to disk is `moving`, or `error` when that stopped. |
 | `/torrents/properties` | The details of the torrent `hash`: its save path, size, pieces, peers and dates. Its seeding time counts from when it was added. |
 | `/torrents/files` | The files of the torrent `hash`. A `priority` of `0` marks one that its folder leaves out. |
@@ -78,7 +80,16 @@ Under `/api/v2`, for Radarr, Sonarr, Prowlarr and other clients of qBittorrent. 
 | `POST /torrents/add` | Adds the magnets in `urls`, and `.torrent` files uploaded in the form under any field name, to the route named by `category` (`torrents` when it's empty). |
 | `POST /torrents/delete` | Removes the torrents in `hashes`, loaded or not, skipping any that aren't here. One from the configuration file or a watched folder can't be removed, as the next start would add it again: it answers `500` once that torrent has loaded, and is skipped before then. `deleteFiles=true` also removes the files saved to disk for them. |
 | `/sync/maindata` | The torrents and categories in one response, for clients that poll it. |
-| `POST /torrents/setCategory`, `/torrents/addTags`, `/torrents/pause`, `/torrents/resume` | Accepted and change nothing. |
+| `POST /torrents/pause`, `POST /torrents/resume` | Pauses the torrents in `hashes` (`hash1\|hash2`, or `all`), or goes on with them: see [below](#pausing). `stop` and `start`, as qBittorrent 5 has them, do the same. |
+| `POST /torrents/setCategory`, `/torrents/addTags` | Accepted and change nothing. |
+
+Limits are saved as on the [Setup page](../web-interface/#setup). One that the configuration file sets, or any with `http.setup: view`, can't be changed, and answers `409`. Turning the alternative speeds on or off always works.
+
+### Pausing
+
+A paused torrent isn't saved to disk, and nothing of it is uploaded. What's written stays, and it goes on from there. Whatever plays or reads it in the mount still can, and downloads what it needs.
+
+It's `pausedDL` while some of it is still to be saved, and otherwise `pausedUP` with its seeding limit not reached, so Radarr and Sonarr neither take it for failed nor remove it. It stays paused over a restart. `all` also pauses torrents added later, until they're resumed; resuming one of them leaves the others paused.
 
 ### Saving a torrent to disk
 
@@ -95,13 +106,13 @@ curl -b cookies.txt http://localhost:4444/api/v2/torrents/setLocation \
   --data-urlencode "hashes=<hash>" --data-urlencode "location=/media/films"
 ```
 
-It answers at once and the files follow in the background, three torrents at a time:
+It answers at once and the files follow in the background, three torrents at a time (`save_at_once`):
 
 - **While it runs** the torrent is `moving`, with `progress` and `amount_left` for what's written and `save_path` still in the mount. Then it's `uploading`, with `save_path` at the new folder. If it stops, it's `error`, and the dashboard and the log say why. Asking again goes on from there, as does a restart.
-- **Streaming comes first.** Nothing is downloaded for it while someone playing is short of data, and one piece at a time while they aren't. It uses none of the cache, and the mount reads what's written from there.
+- **Streaming comes first.** Nothing is downloaded for it while someone playing is short of data, and one piece at a time while they aren't, or none with `streams_first`. It uses none of the cache, and the mount reads what's written from there.
 - **Files left out** with `torrents/filePrio` aren't written. One chosen later is added.
 - **A file gets its name** once it's complete and has been read back against the torrent's hashes. Until then it's a hidden `.part` file beside it. A file that's there already is never replaced. If it's just what the torrent holds, as when the torrent was deleted without its files, it's used as it is, and never deleted; otherwise the torrent stops with an error, and goes on by itself once the name is free.
-- **Free space is checked first.** Without room for the torrent, those being saved beside it and 1 GiB to spare, nothing is written. If something else fills the disk meanwhile, it stops with 512 MiB left, keeps what's written, and goes on by itself once there's room.
+- **Free space is checked first.** Without room for the torrent, those being saved beside it and 1 GiB to spare (`save_space_left`), nothing is written. If something else fills the disk meanwhile, it stops with 512 MiB left, keeps what's written, and goes on by itself once there's room.
 - **To stop,** set the location back to the mount, or to the torrent's folder in it. What was written is removed and the torrent goes on streaming. One that's finished stays where it is, and this answers `409`.
 - **Deleting the torrent** leaves the files, unless `deleteFiles=true`. That removes only the files distribyted wrote and nobody has changed since. A new date alone, which Radarr and Sonarr can give the files they import, is no change: the file is checked against the torrent's hashes. When the last link to the torrent in the mount is deleted, a saved file goes too if it has a hard link elsewhere, such as the one Radarr or Sonarr makes when it imports: your library keeps the file, and deleting it there frees the space.
 

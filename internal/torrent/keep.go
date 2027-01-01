@@ -64,8 +64,8 @@ type Kept struct {
 	From    string
 	State   KeepState
 	Problem string // a short line
-	// Waiting is one being saved that waits for others to finish.
-	Waiting bool
+	// Waiting is one being saved that waits for others to finish, and Paused one that waits to be resumed.
+	Waiting, Paused bool
 	// ByRoute is one saved because its route saves every torrent added to it.
 	ByRoute bool
 	// Routes are those routes.
@@ -99,12 +99,6 @@ type KeepOptions struct {
 	// Sync stands in for having a file reach the disk, in tests.
 	Sync func(*os.File) error
 }
-
-// spareSpace is left free on the disk, for whatever else writes to it.
-const spareSpace = 1 << 30
-
-// keepAtOnce is how many torrents are saved at a time.
-const keepAtOnce = 3
 
 type keeper struct {
 	s     *Service
@@ -600,7 +594,8 @@ func (s *Service) Keeps() map[string]Kept {
 	k.mu.Unlock()
 	for _, j := range jobs {
 		v := j.kept()
-		v.Waiting = v.State == KeepSaving && !running[j]
+		v.Paused = v.State != KeepDone && s.s.Paused(j.hash)
+		v.Waiting = v.State == KeepSaving && !running[j] && !v.Paused
 		v.Routes = slices.DeleteFunc(s.s.GetRoutesFromHash(j.hash), func(r string) bool { return !s.savedFor(r, j.hash) })
 		v.ByRoute = len(v.Routes) > 0
 		v.ByHand = j.byHand() || !v.ByRoute && j.legacy()
@@ -1096,7 +1091,7 @@ func (k *keeper) goOn() {
 		if !stopped || !noRoom {
 			continue
 		}
-		if have, ok := k.free(d.location); !ok || have-k.spoken(j) < d.unwritten()+spareSpace {
+		if have, ok := k.free(d.location); !ok || have-k.spoken(j) < d.unwritten()+k.limits().SpaceLeft {
 			continue
 		}
 		k.s.log.Info().Str(dlog.KeyHash, j.hash).Str("location", d.location).Msg("there's space again; saving goes on")
@@ -1164,7 +1159,7 @@ func (k *keeper) next() (*keepJob, dfs.Torrent) {
 		if j.copy().planned() == nil && j.runnable(true) {
 			k.plan(j, t.Info())
 		}
-		if !j.runnable(false) {
+		if !k.canRun(j) {
 			continue
 		}
 		if !j.hadTurn() {
@@ -1194,15 +1189,18 @@ func (j *keepJob) runnable(layout bool) bool {
 	return !j.held && j.problem == "" && (layout || j.finished.IsZero())
 }
 
+// canRun reports whether a job can go on now.
+func (k *keeper) canRun(j *keepJob) bool { return j.runnable(false) && !k.s.s.Paused(j.hash) }
+
 // othersWait reports whether a job waits that could go on.
 func (k *keeper) othersWait() bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if len(k.running) < keepAtOnce {
+	if len(k.running) < k.limits().AtOnce {
 		return false
 	}
 	for _, o := range k.jobs {
-		if k.running[o] == nil && o.runnable(false) {
+		if k.running[o] == nil && k.canRun(o) {
 			return true
 		}
 	}
@@ -1252,7 +1250,7 @@ func (k *keeper) work() {
 		var j *keepJob
 		var t dfs.Torrent
 		k.mu.Lock()
-		full := len(k.running) >= keepAtOnce
+		full := len(k.running) >= k.limits().AtOnce
 		k.mu.Unlock()
 		if !full {
 			j, t = k.next()
@@ -1269,7 +1267,7 @@ func (k *keeper) work() {
 		r := &keepRunning{stop: cancel, stopped: make(chan struct{})}
 		k.mu.Lock()
 		// held since it was picked
-		start := j.runnable(false) && k.jobs[j.hash] == j && j.copy().planned() != nil
+		start := k.canRun(j) && k.jobs[j.hash] == j && j.copy().planned() != nil
 		if start {
 			k.running[j] = r
 		}

@@ -74,6 +74,9 @@ func SaveFolders(routes []*Route) map[string]string {
 	return out
 }
 
+// maxLimit is the largest speed limit, in KB a second: a terabyte.
+const maxLimit = 1 << 30
+
 // validateNumbers rejects ports, timeouts and sizes out of range, and a torrent.ip that isn't one. 0 means the
 // default for each; a negative timeout would fail every read or add at once, and a negative
 // watcher interval stops the watcher with a panic.
@@ -89,6 +92,7 @@ func validateNumbers(r *Root) error {
 	}
 	if h := r.HTTPGlobal; h != nil {
 		port("http", h.Port)
+		check(h.Setup == "" || h.Setup == SetupChange || h.Setup == SetupView, "http.setup %q: use change or view", h.Setup)
 	}
 	if w := r.WebDAV; w != nil {
 		port("webdav", w.Port)
@@ -102,6 +106,22 @@ func validateNumbers(r *Root) error {
 		check(t.ProtectedCachePercent >= -1 && t.ProtectedCachePercent <= 90,
 			"torrent.protected_cache_percent %d: use 1 to 90, or -1 to turn it off", t.ProtectedCachePercent)
 		check(t.MaxConnsPerTorrent >= 0, "torrent.max_conns_per_torrent %d is negative", t.MaxConnsPerTorrent)
+		check(t.SaveAtOnce >= 0, "torrent.save_at_once %d is negative", t.SaveAtOnce)
+		check(t.SaveSpaceLeft >= -1, "torrent.save_space_left %d: use -1 to leave none", t.SaveSpaceLeft)
+		for _, l := range []struct {
+			name string
+			kb   int64
+		}{
+			{"download_limit", t.DownloadLimit},
+			{"upload_limit", t.UploadLimit},
+			{"slower_download_limit", t.SlowerDownloadLimit},
+			{"slower_upload_limit", t.SlowerUploadLimit},
+		} {
+			check(l.kb >= 0 && l.kb <= maxLimit, "torrent.%s %d: use KB a second, or 0 for no limit", l.name, l.kb)
+		}
+		if _, err := ParseHours(t.SlowerHours); err != nil {
+			errs = append(errs, fmt.Errorf("torrent.slower_hours: %w", err))
+		}
 		for _, f := range t.SaveFolders {
 			check(filepath.IsAbs(f), "torrent.save_folders: %q isn't an absolute path", f)
 		}

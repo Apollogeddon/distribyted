@@ -8,7 +8,7 @@ The web interface is at `http://localhost:4444` by default (`http.port` in the
 [configuration](../configuration/)). Sign in with `http.user` and `http.pass`. It follows
 your system's light or dark setting.
 
-It has four places: **Dashboard**, **Library**, **Cache** and **System**. Library holds the
+It has five places: **Dashboard**, **Library**, **Cache**, **Setup** and **System**. Library holds the
 torrents, files and links, and System the log and the shared folders, with buttons under the
 heading to move between them.
 
@@ -167,6 +167,19 @@ why: read by a player or another app through the mount, linked into a library, g
 the next episode, or prepared by hand. A row notes how much of it was downloaded a second
 time because the cache had evicted it; much of that means the cache is too small.
 
+## Setup
+
+Every setting in one place. Those with a lock are set in the [configuration](../configuration/) file, which wins over
+this page; the rest can be changed here. Most changes take effect at once, and one that waits for a
+restart says so after you save it. distribyted never restarts itself, as that would stop what's playing.
+Logins, addresses, folders and routes are only shown. With `http.setup: view` in the file, all of it is.
+
+**Pause** stops saving to disk and uploading, for everything, until **Resume**. What's being played goes on.
+**Slower** asks how slow, and **Faster** goes back. To be slower at set times instead, save those speeds there and pick
+**Slower hours**.
+
+Each setting has a few usual choices. Any other value goes in the configuration file.
+
 ## System
 
 ### Log
@@ -186,7 +199,7 @@ magnet link that follows its contents. They're set in the `servers` section of t
 
 ## On a phone
 
-Below 900 pixels wide the sidebar becomes a bar along the bottom with the same four places.
+Below 900 pixels wide the sidebar becomes a bar along the bottom with the same five places.
 Log out is at the top right.
 
 {{< screenshot name="mobile" alt="The dashboard and the Library on a phone" >}}

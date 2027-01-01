@@ -47,11 +47,15 @@ func Load(config *config.Log) {
 	log.Logger = log.Output(mw)
 	zerolog.TimeFieldFormat = zerolog.TimeFormatUnix
 
+	SetDebug(config.Debug)
+}
+
+// SetDebug has everything logged, or only what's usual.
+func SetDebug(on bool) {
 	l := zerolog.InfoLevel
-	if config.Debug {
+	if on {
 		l = zerolog.DebugLevel
 	}
-
 	zerolog.SetGlobalLevel(l)
 }
 

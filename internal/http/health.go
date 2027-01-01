@@ -18,6 +18,12 @@ type handlerOptions struct {
 	// mounted reports whether the FUSE mount is up, or is nil without one
 	mounted func() bool
 	loading func() torrent.LoadProgress
+	speed   *torrent.Speed
+}
+
+// WithSpeed sets what the speed limits are changed and read through.
+func WithSpeed(s *torrent.Speed) HandlerOption {
+	return func(o *handlerOptions) { o.speed = s }
 }
 
 // WithMount sets where the dashboard learns whether the FUSE mount is up. Leave it out when

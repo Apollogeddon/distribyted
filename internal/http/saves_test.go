@@ -290,7 +290,7 @@ func TestQBitTorrents_PollingLeavesThePiecesAlone(t *testing.T) {
 	s := &mockTorrentService{}
 	r.GET("/info", qBitTorrentsInfoHandler(ss, s, newAskers(), "/mnt"))
 	r.GET("/categories", qBitTorrentsCategoriesHandler(newCategoryStore(), nil, ss, "/mnt"))
-	r.GET("/maindata", qBitSyncMaindataHandler(ss, s, newCategoryStore(), nil, "/mnt"))
+	r.GET("/maindata", qBitSyncMaindataHandler(ss, s, session{speed: dtorrent.NewSpeed("")}, newCategoryStore(), nil, "/mnt"))
 	for _, p := range []string{"/info", "/info?category=films", "/categories", "/maindata"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, http.NoBody))

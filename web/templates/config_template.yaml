@@ -20,6 +20,10 @@ http:
   # Set to true to run the HTTP interface with no authentication at all.
   # disable_auth: false
 
+  # The Setup page changes settings that this file doesn't set. With view it only shows them,
+  # so that all of them come from this file.
+  # setup: change
+
   # Expose net/http/pprof under /debug/pprof (behind the same session auth
   # as the dashboard). Off by default — this is a diagnostic tool, not
   # something to leave reachable normally.
@@ -77,6 +81,21 @@ torrent:
   # time budget — a legitimately slow read that keeps trickling in data can
   # take longer than this in total.
   read_timeout: 120
+
+  # Speed limits in KB a second, for everything together. 0 is no limit.
+  # download_limit: 0
+  # upload_limit: 0
+
+  # Limits to switch to during these hours every day, from the Setup page, or from an app.
+  # slower_download_limit: 5120
+  # slower_upload_limit: 256
+  # slower_hours: "22:00-07:00"
+
+  # How many torrents are saved to disk at a time, the space in MB to leave free there (-1 for
+  # none), and whether saving stops altogether while anything is played.
+  # save_at_once: 3
+  # save_space_left: 1024
+  # streams_first: false
 
   # IP will change the default obtained IP from the default connection. Useful when
   # you are running inside a docker container. If you change this, you have to regenerate your ID file

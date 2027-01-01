@@ -17,6 +17,7 @@ import (
 
 type torrentService interface {
 	fileChooser
+	pauser
 	AddMagnet(r, m string) error
 	AddTorrentMetaInfo(r string, mi *metainfo.MetaInfo) error
 	RemoveFromHash(r, h string) error

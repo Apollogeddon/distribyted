@@ -14,6 +14,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the image has none, and slower_hours go by TZ
 
 	"github.com/anacrolix/torrent/storage"
 	"github.com/rs/zerolog/log"
@@ -314,7 +315,9 @@ func load(configPath string, o overrides) error {
 		return err
 	}
 
-	c, err := torrent.NewClient(sl.st, sl.fis, conf.Torrent, sl.id)
+	speed := torrent.NewSpeed(filepath.Join(conf.Torrent.MetadataFolder, "speed.json"))
+	speed.Set(conf.Torrent)
+	c, err := torrent.NewClient(sl.st, sl.fis, conf.Torrent, sl.id, speed.Limit)
 	if err != nil {
 		return fmt.Errorf("error starting torrent client: %w", err)
 	}
@@ -366,6 +369,10 @@ func load(configPath string, o overrides) error {
 	if conf.Fuse != nil && conf.Fuse.Path != "" {
 		fusePath = conf.Fuse.Path
 	}
+	if err := ts.KeepPauses(filepath.Join(conf.Torrent.MetadataFolder, "paused.json")); err != nil {
+		log.Warn().Err(err).Msg("can't tell which torrents were paused, so none is")
+	}
+	ts.SetKeepLimits(torrent.KeepLimitsOf(conf.Torrent))
 	if err := ts.KeepCopies(sl.fc, keepOptions(conf, fusePath)); err != nil {
 		return err
 	}
@@ -428,6 +435,22 @@ func load(configPath string, o overrides) error {
 	sl.fc.SetCapacity(conf.Torrent.GlobalCacheSize * 1024 * 1024)
 	fs.SetExtractLimit(max(conf.Torrent.ArchiveExtractLimit, 0) * 1024 * 1024)
 	fs.SetProbeReadahead(conf.Torrent.ProbeReadahead)
+	cacheSize := conf.Torrent.GlobalCacheSize
+	// what the Setup page changes and needs no restart for
+	ch.OnChange(func(now *config.Root) {
+		t := now.Torrent
+		speed.Set(t)
+		ts.SetKeepLimits(torrent.KeepLimitsOf(t))
+		ts.SetAddTimeout(t.AddTimeout)
+		if t.GlobalCacheSize != cacheSize {
+			cacheSize = t.GlobalCacheSize
+			sl.fc.SetCapacity(cacheSize * 1024 * 1024)
+		}
+		fs.SetExtractLimit(max(t.ArchiveExtractLimit, 0) * 1024 * 1024)
+		fs.SetProbeReadahead(t.ProbeReadahead)
+		dlog.SetDebug(now.Log.Debug)
+	})
+	go speed.Run(restoreCtx)
 
 	fss, err := ts.Load()
 	if err != nil {
@@ -483,7 +506,7 @@ func load(configPath string, o overrides) error {
 	// scanning the mount once it's ready doesn't find them missing
 	ready := func() bool { return (mh == nil || mh.Mounted()) && restorer.Ready() }
 
-	opts := []http.HandlerOption{http.WithReadiness(ready), http.WithWaitingLinks(restorer.Waiting), http.WithLoading(ts.Loading)}
+	opts := []http.HandlerOption{http.WithReadiness(ready), http.WithWaitingLinks(restorer.Waiting), http.WithLoading(ts.Loading), http.WithSpeed(speed)}
 	if mh != nil {
 		opts = append(opts, http.WithMount(mh.Mounted))
 	}
