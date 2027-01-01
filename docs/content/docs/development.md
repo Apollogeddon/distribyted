@@ -13,7 +13,7 @@ For building distribyted from source or changing it.
     - **Linux**: `libfuse-dev` installed.
     - **Windows**: [WinFsp](https://github.com/winfsp/winfsp) installed.
     - **macOS**: [macFUSE](https://osxfuse.github.io/) installed.
-- **C Compiler**: Needed for `cgofuse` (CGO).
+- **C Compiler**: Needed for `cgofuse` (CGO) on Linux and macOS.
 
 ## Building from source
 
@@ -96,4 +96,4 @@ All packages below live under `internal/`, except the entry point:
 
 ## Builds for other platforms
 
-distribyted can be cross-compiled, but note that `cgofuse` requires CGO. You may need a cross-compiler (like `mingw-w64` for Windows or `osxcross` for macOS) if you are building from Linux.
+distribyted can be cross-compiled, but `cgofuse` needs CGO on Linux and macOS, so building for macOS from Linux takes a cross-compiler such as `osxcross`. For Windows, build with `CGO_ENABLED=0`.

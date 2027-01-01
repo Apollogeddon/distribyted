@@ -17,7 +17,7 @@ The core torrent functionality is powered by [anacrolix/torrent](https://github.
 ### 2. Virtual filesystem (VFS)
 The VFS layer maps the flat list of files in a torrent into a hierarchical directory tree.
 - **ContainerFs**: The root of the filesystem. It acts as a mount point aggregator that can combine multiple "Routes" (individual torrent collections) into a single unified tree.
-- **TorrentFS**: Represents a single torrent's internal structure. It handles metadata and file lookups.
+- **TorrentFS**: Holds the files of one route's torrents. It handles metadata and file lookups.
 - **Inode Generation**: Inodes are generated dynamically using a combination of a global counter and deterministic hashing of file paths and info-hashes, ensuring consistency across restarts.
 
 ### 3. Filesystem interfaces
@@ -43,8 +43,8 @@ The HTTP server (`internal/http`) protects everything except `/login`, static as
 6. **Delivery**: As pieces arrive, the data is buffered and returned to the media player.
 
 ## Persistence
-- **Magnet Database**: All added torrents and routes are stored in a BoltDB database (`magnetdb`), ensuring your library persists after a restart.
-- **Piece Completion**: A separate BoltDB database tracks which pieces are already available on disk to avoid redundant downloads.
+- **Magnet Database**: All added torrents and routes are stored in a Badger database (`magnetdb`), ensuring your library persists after a restart.
+- **Piece Completion**: A BoltDB database tracks which pieces are already available on disk to avoid redundant downloads.
 - **Saved torrents**: How far each torrent being [saved to disk](../integration/#saving-a-torrent-to-disk) has got is stored in `magnetdb` too, so it goes on after a restart. The few pieces that files left out share with those saved are kept whole in `kept-edges`, in the metadata folder.
 
 ## Archives

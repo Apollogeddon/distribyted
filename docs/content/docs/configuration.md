@@ -26,7 +26,7 @@ Configures the web dashboard and management API.
 | :--- | :--- | :--- |
 | `port` | The port for the HTTP server. The `--http-port` flag or `DISTRIBYTED_HTTP_PORT` overrides it. | `4444` |
 | `ip` | The IP address to bind to. `127.0.0.1` serves this machine only; `0.0.0.0` serves every address, so use it only on a network you trust or behind a proxy with TLS, as logins travel in plain HTTP. The `--http-ip` flag or `DISTRIBYTED_HTTP_IP` overrides it. | `127.0.0.1` (the container image sets `0.0.0.0`) |
-| `httpfs` | Enable/Disable the built-in HTTP file browser. | `true` |
+| `httpfs` | Serves the files over HTTP at `/fs`. **Files** in the web interface needs it to download. | `false`, but `true` in the generated configuration |
 | `user` | Username for the web interface, native API and qBittorrent-compatible API. Required unless `disable_auth` is `true`. | `admin` in the generated configuration |
 | `pass` | Password for the web interface, native API and qBittorrent-compatible API. Required unless `disable_auth` is `true`: an empty one is rejected at startup. | A random one, written to the generated configuration on first run |
 | `disable_auth` | Set to `true` to run the HTTP interface with no authentication at all. | `false` |
@@ -38,7 +38,7 @@ Configures the web dashboard and management API.
 {{< /callout >}}
 
 ### `webdav`
-Configures the WebDAV server for remote filesystem access.
+Configures the WebDAV server for remote filesystem access. Without this section, WebDAV is off.
 
 | Field | Description | Default |
 | :--- | :--- | :--- |
@@ -48,11 +48,11 @@ Configures the WebDAV server for remote filesystem access.
 | `pass` | Password for authentication. Required: an empty one is rejected at startup. | A random one (the same as `http.pass`), written to the generated configuration on first run |
 
 ### `fuse`
-Configures the FUSE mount settings.
+Configures the FUSE mount settings. Without this section, nothing is mounted.
 
 | Field | Description | Default |
 | :--- | :--- | :--- |
-| `path` | Local directory where the filesystem will be mounted. | `./distribyted-data/mount` |
+| `path` | Local directory where the filesystem will be mounted. On Windows, use a folder that doesn't exist yet, or a drive letter such as `X:`. | `./distribyted-data/mount` |
 | `allow_other` | Allow other users to access the mount point. Needs `user_allow_other` in `/etc/fuse.conf`. The `--fuse-allow-other` flag or `DISTRIBYTED_FUSE_ALLOW_OTHER` turns it on too. | `false`, but `true` in the generated configuration |
 
 ### `torrent`
@@ -62,7 +62,7 @@ Core settings for the BitTorrent engine.
 | :--- | :--- | :--- |
 | `global_cache_size` | Maximum size of the piece cache in MB, on every platform; the pieces read longest ago are evicted past it. Pieces still downloading are kept apart, in `cache-partial`, and don't count: evicting one before it finished made it fail its hash check, and the peer that sent it was banned. `-1` means no limit. A cache already larger than this is trimmed to this size on start. | `2048` (2GB) |
 | `archive_extract_limit` | Largest file inside a `.zip`, `.rar` or `.7z`, in MB, that can be read. Each one is extracted to a temporary file as it's read, so this bounds the disk one archive entry can use. Reading a bigger one fails (`EFBIG` through FUSE). `-1` means no limit. | `4096` (4GB) |
-| `metadata_folder` | Path to store metadata, databases, and cache. The torrent database (`magnetdb`) keeps each torrent's magnet, its metadata (file list and piece hashes), so a restart lists its files without waiting for peers, and the addresses of up to 20 peers that sent it data, which it tries first when it next needs data. It sits outside the cache: `global_cache_size` doesn't count it and cache eviction never removes it. A torrent's metadata and peers are deleted when the torrent is removed, and on startup for any torrent no longer in the configuration, a watched folder or the database. | `./distribyted-data/metadata` |
+| `metadata_folder` | Path to store metadata, databases, and cache. The torrent database (`magnetdb`) keeps each torrent's magnet, its metadata (file list and piece hashes), so a restart lists its files without waiting for peers, and the addresses of up to 20 peers that sent it data, which it tries first when it next needs data. It sits outside the cache: `global_cache_size` doesn't count it and cache eviction never removes it. A torrent's metadata and peers are deleted when the torrent is removed, and on startup for any torrent no longer in the configuration, a torrent folder or the database. | `./distribyted-data/metadata` |
 | `read_timeout` | Seconds a filesystem read may go without making forward progress before it's abandoned and fails. Resets on progress rather than being a total time budget, so a legitimately slow read on a thin swarm can still take longer than this in total — it only bounds *stalls*. Any read that blows this deadline is guaranteed to return within it rather than hang the mount, even if the underlying torrent library never would on its own. | `120` |
 | `add_timeout` | Timeout in seconds when adding a new torrent (metadata fetch). | `60` |
 | `continue_when_add_timeout` | If true, a new torrent whose metadata hasn't come within `add_timeout` is kept, and goes on waiting for it. If false, adding it fails. A torrent added before always goes on waiting after a restart, listed as `metaDL`, so that the app that added it can remove it. | `false`, but `true` in the generated configuration |
@@ -123,7 +123,7 @@ routes:
 | :--- | :--- |
 | `name` | The name of the virtual folder in the filesystem. |
 | `torrents` | A list of specific torrents, each a `magnet_uri` or a `torrent_path` to a local `.torrent` file. |
-| `torrent_folder` | A local directory to watch for `.torrent` files to add automatically. |
+| `torrent_folder` | A local folder whose `.torrent` files, and `.magnet` files holding a magnet link, are added when distribyted starts, with those in its subfolders. Restart it after adding one. |
 | `previous_names` | Names the route had before. At each start, the torrents added to them, and the links, folders and files made in them or showing a file in them, move to this route. |
 | `save_folder` | Saves every torrent that's added to the route from then on in this folder, as an [ordinary download](../integration/#saving-everything-in-a-category). It has to be one of `torrent.save_folders`, or in one. Without it, the route streams. |
 
@@ -141,9 +141,12 @@ they find a download by its category, and lose track of one still under the old 
 `previous_names` in place for as long as you like; once everything has moved, it does nothing.
 
 ### `servers`
-Servers turn a local folder into a live torrent.
+Servers turn a local folder into a live torrent. Others can only download it with `torrent.seed: true`, or once **Upload** is on in the [Setup page](../web-interface/#setup) and distribyted has restarted.
 
 ```yaml
+torrent:
+  seed: true
+
 servers:
   - name: "My Shared Folder"
     path: "/home/user/share"

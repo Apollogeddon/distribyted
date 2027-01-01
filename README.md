@@ -36,11 +36,12 @@ distribyted is a torrent client that shows torrents as files. You can open them 
 - **Works with Radarr and Sonarr.** They add and remove torrents as they would in qBittorrent.
 - **Opens archives.** Look inside `.zip`, `.rar` and `.7z` files without extracting them yourself.
 - **Saves what you want to keep.** Stream a torrent, or download it to disk for good.
+- **Slows down when you want.** Limit its speed, at set hours too, or pause it, from the Setup page.
 - **Shares folders.** Turn a local folder into a torrent, with a magnet link that stays up to date.
 
 ## Quick start
 
-1. To see torrents as a folder, install a FUSE driver: `fuse3` on Linux, [WinFsp](https://github.com/winfsp/winfsp) on Windows or [macFUSE](https://osxfuse.github.io/) on macOS. WebDAV, HTTP and the web interface don't need one.
+1. To see torrents as a folder, install a FUSE driver: `fuse` or `libfuse2` on Linux (`libfuse2t64` on newer Debian and Ubuntu), [WinFsp](https://github.com/winfsp/winfsp) on Windows or [macFUSE](https://osxfuse.github.io/) on macOS. WebDAV, HTTP and the web interface don't need one.
 2. Download distribyted from the [releases page](https://github.com/Apollogeddon/distribyted/releases), or [run it with Docker](https://apollogeddon.github.io/distribyted/docs/#with-docker).
 3. Start it:
 
@@ -51,6 +52,8 @@ distribyted is a torrent client that shows torrents as files. You can open them 
    If the file doesn't exist, distribyted writes one, with the user `admin` and a random password.
 
 4. Open `http://localhost:4444` and sign in. Your files are in `./distribyted-data/mount`.
+
+   On Linux, unless you run it as root, add `user_allow_other` to `/etc/fuse.conf` first, or set `fuse.allow_other: false` in the configuration file. Otherwise the folder stays empty.
 
 Next, [connect Radarr and Sonarr](https://apollogeddon.github.io/distribyted/docs/integration/), or see [every setting](https://apollogeddon.github.io/distribyted/docs/configuration/).
 
