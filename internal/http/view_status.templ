@@ -10,11 +10,14 @@ templ serversView(p serversPage) {
 }
 
 templ serversList(p serversPage) {
-	<section id="servers" class="columns columns-even" aria-label="Shared folders" hx-get="/servers/list" hx-trigger="every 5s [document.visibilityState === 'visible']" hx-swap="morph:outerHTML" hx-ext="morph">
+	<section id="servers" class="tile-grid" aria-label="Shared folders" hx-get="/servers/list" hx-trigger="every 5s [document.visibilityState === 'visible']" hx-swap="morph:outerHTML" hx-ext="morph">
 		for _, s := range p.Servers {
-			<article class="shared">
+			<article class="tile shared">
 				<div class="row-head">
-					<h2>{ s.Name }</h2>
+					<h2>
+						@icon("folder")
+						{ s.Name }
+					</h2>
 					<span class={ "pill", "tone-" + s.Level }>{ s.State }</span>
 				</div>
 				<p class="mono shared-folder">{ s.Folder }</p>
@@ -81,7 +84,7 @@ templ logsList(p logsPage) {
 			</div>
 		}
 		if len(p.Lines) > 0 {
-			<div class="log-scroll" role="region" tabindex="0" aria-label="Log entries, newest first">
+			<div class="tile log-scroll" role="region" tabindex="0" aria-label="Log entries, newest first">
 					<table class="log-table">
 						<thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Component</th><th scope="col">Message</th></tr></thead>
 						<tbody>

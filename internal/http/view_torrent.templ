@@ -37,15 +37,18 @@ templ torrentDetailBody(p torrentPage) {
 			if p.Save != nil {
 				@torrentSave(*p.Save, p.KeepURL)
 			}
-			<section aria-labelledby="torrent-files-title">
+			<section class="tile" aria-labelledby="torrent-files-title">
 				<div class="section-head">
-					<h2 id="torrent-files-title">Files</h2>
+					<h2 id="torrent-files-title">
+						@icon("file")
+						Files
+					</h2>
 					<span class="section-meta">{ countOf(len(p.Files), "file") }</span>
 				</div>
 				if len(p.Files) == 0 {
 					<p class="quiet">The file list arrives with the torrent's metadata.</p>
 				} else {
-					<ul class="tfiles">
+					<ul class="rows">
 						for _, f := range p.Files {
 							<li class="tfile" id={ f.ID }>
 								<p class="tfile-name"><a href={ templ.SafeURL(f.FolderHref) } title="Show in Files">{ f.Name }</a></p>
@@ -75,23 +78,20 @@ templ torrentDetailBody(p torrentPage) {
 	</div>
 }
 
-// torrentLead is the torrent at a glance: its state, figures and pieces, and what can be done.
+// torrentLead is the torrent at a glance: its state and pieces, what can be done, and its figures.
 templ torrentLead(p torrentPage) {
-	<section class="torrent-lead" aria-label="Torrent">
-		if release := p.Torrent.Release(); release != "" {
-			<p class="torrent-release">{ release }</p>
-		}
-		<p class="health">
+	<section class="tile torrent-lead" aria-label="Torrent">
+		<div class="row-head">
+			<div>
+				if release := p.Torrent.Release(); release != "" {
+					<p class="torrent-release">{ release }</p>
+				}
+				if p.Torrent.Status().Reason != "" {
+					<p>{ p.Torrent.Status().Reason }</p>
+				}
+			</div>
 			<span class={ "pill", "tone-" + p.Torrent.Status().Level }>{ p.Torrent.Status().Label }</span>
-			if p.Torrent.Status().Reason != "" {
-				<span>{ p.Torrent.Status().Reason }</span>
-			}
-		</p>
-		<dl class="tiles">
-			for _, t := range p.tiles() {
-				@figureTile(t)
-			}
-		</dl>
+		</div>
 		@piecesBar(p.Torrent)
 		<div class="lead-actions">
 			if p.Torrent.Stuck {
@@ -116,13 +116,27 @@ templ torrentLead(p torrentPage) {
 		</div>
 		<input type="text" id="torrent-magnet" class="input mono" readonly hidden aria-label="Magnet link" value={ p.Magnet }/>
 	</section>
+	<dl class="figure-tiles">
+		for _, t := range p.tiles() {
+			<div class="tile figure">
+				<dt class="figure-label">{ t.Name }</dt>
+				<dd class="figure-value">{ t.Value }</dd>
+				if t.Note != "" {
+					<dd class="figure-note">{ t.Note }</dd>
+				}
+			</div>
+		}
+	</dl>
 }
 
 // torrentSave is where the torrent is being saved to on disk, or was, and how far that has got.
 templ torrentSave(s saveView, url string) {
-	<section class="torrent-save" aria-labelledby="torrent-save-title">
+	<section class="tile" aria-labelledby="torrent-save-title">
 		<div class="section-head">
-			<h2 id="torrent-save-title">On disk</h2>
+			<h2 id="torrent-save-title">
+				@icon("hard-drive")
+				On disk
+			</h2>
 			@saveLabel(s)
 		</div>
 		if s.Level != "ok" {
@@ -138,7 +152,7 @@ templ torrentSave(s saveView, url string) {
 					<button type="button" class="btn btn-secondary" hx-post={ url } hx-swap="none">Try again</button>
 				}
 				if !s.NoStop {
-					<button type="button" class="btn btn-plain danger" hx-delete={ url } hx-swap="none" hx-confirm={ "Stop saving “" + s.Title + "”? What's written so far is removed. It still streams." } data-confirm-title="Stop saving" data-confirm-label="Stop">Stop</button>
+					<button type="button" class="btn btn-secondary" hx-delete={ url } hx-swap="none" hx-confirm={ "Stop saving “" + s.Title + "”? What's written so far is removed. It still streams." } data-confirm-title="Stop saving" data-confirm-label="Stop">Stop</button>
 				}
 			</div>
 		}

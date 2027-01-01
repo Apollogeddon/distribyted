@@ -415,9 +415,9 @@ func speedText(kb int64) string {
 	case kb == 0:
 		return "No limit"
 	case kb%1024 == 0:
-		return fmt.Sprintf("%d MB/s", kb/1024)
+		return fmt.Sprintf("%d MiB/s", kb/1024)
 	}
-	return fmt.Sprintf("%d KB/s", kb)
+	return fmt.Sprintf("%d KiB/s", kb)
 }
 
 // sameOr is a slower limit, where 0 keeps the usual one.
@@ -440,9 +440,9 @@ func sizeText(mb int64, none string) string {
 	case mb < 0:
 		return none
 	case mb > 0 && mb%1024 == 0:
-		return fmt.Sprintf("%d GB", mb/1024)
+		return fmt.Sprintf("%d GiB", mb/1024)
 	}
-	return fmt.Sprintf("%d MB", mb)
+	return fmt.Sprintf("%d MiB", mb)
 }
 
 func percentText(n int64) string {

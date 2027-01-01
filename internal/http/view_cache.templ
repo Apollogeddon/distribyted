@@ -12,50 +12,65 @@ templ cacheView(p cachePage) {
 // cacheList is the part of the Cache page that refreshes once a torrent's share is freed.
 templ cacheList(p cachePage) {
 	<div id="cache" class="sections" hx-get="/cache/list" hx-trigger="cache-changed from:body, every 30s" hx-swap="morph:outerHTML" hx-ext="morph">
-		if !p.HasCache {
-			@emptyState("hard-drive") {
-				The piece cache isn't in use.
-			}
-		} else {
-			<section class="cache-lead" aria-label="Piece cache">
-				<p class="cache-used"><strong>{ fmt.Sprint(p.Percent) }%</strong> { p.Used } of { p.Capacity }</p>
-				<div class="meter" role="meter" aria-label="Piece cache used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ fmt.Sprint(p.Percent) }>
-					<span style={ p.Width() }></span>
+		<div class="columns columns-even">
+			<section class="tile cache-lead" aria-labelledby="used-title">
+				<div class="section-head">
+					<h2 id="used-title">
+						@icon("gauge")
+						Space used
+					</h2>
 				</div>
-			</section>
-		}
-		if len(p.Tiles) > 0 {
-			<dl class="tiles">
-				for _, t := range p.Tiles {
-					@figureTile(t)
-				}
-			</dl>
-		}
-		<div class={ templ.KV("columns columns-even", p.HasCache) }>
-			if p.HasCache {
-				<section aria-labelledby="cached-title">
-					<div class="section-head">
-						<h2 id="cached-title">Cached</h2>
-						if len(p.Torrents) > 0 {
-							<span class="section-meta">{ countOf(len(p.Torrents), "torrent") }</span>
-						}
+				if p.HasCache {
+					<p class="cache-used"><strong>{ fmt.Sprint(p.Percent) }%</strong> { p.Used } of { p.Capacity }</p>
+					<div class="meter" role="meter" aria-label="Piece cache used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ fmt.Sprint(p.Percent) }>
+						<span style={ p.Width() }></span>
 					</div>
-					if len(p.Torrents) == 0 {
-						<p class="quiet">Nothing is cached yet. A torrent's pieces are kept here as they're read.</p>
-					} else {
-						<ul class="cached-list">
-							for _, t := range p.Torrents {
-								@cachedRow(t)
-							}
-						</ul>
-					}
-					if p.Other != "" {
-						<p class="quiet">{ p.Other }</p>
-					}
-				</section>
-			}
+				} else {
+					<p class="quiet">The piece cache isn't in use.</p>
+				}
+				if len(p.Tiles) > 0 {
+					<dl class="facts">
+						for _, t := range p.Tiles {
+							<div>
+								<dt>{ t.Name }</dt>
+								<dd>
+									{ t.Value }
+									if t.Note != "" {
+										<small>{ t.Note }</small>
+									}
+								</dd>
+							</div>
+						}
+					</dl>
+				}
+			</section>
 			@downloads(p)
 		</div>
+		if p.HasCache {
+			<section class="tile" aria-labelledby="cached-title">
+				<div class="section-head">
+					<h2 id="cached-title">
+						@icon("hard-drive")
+						Cached
+					</h2>
+					if len(p.Torrents) > 0 {
+						<span class="section-meta">{ countOf(len(p.Torrents), "torrent") }</span>
+					}
+				</div>
+				if len(p.Torrents) == 0 {
+					<p class="quiet">Nothing is cached yet. A torrent's pieces are kept here as they're read.</p>
+				} else {
+					<ul class="rows row-pairs">
+						for _, t := range p.Torrents {
+							@cachedRow(t)
+						}
+					</ul>
+				}
+				if p.Other != "" {
+					<p class="quiet cached-other">{ p.Other }</p>
+				}
+			</section>
+		}
 	</div>
 }
 
@@ -91,9 +106,12 @@ templ cachedRow(t cachedView) {
 // downloads says what was downloaded and why, so downloading with nothing playing can be
 // explained.
 templ downloads(p cachePage) {
-	<section aria-labelledby="downloads-title">
+	<section class="tile" aria-labelledby="downloads-title">
 		<div class="section-head">
-			<h2 id="downloads-title">Downloaded</h2>
+			<h2 id="downloads-title">
+				@icon("download")
+				Downloaded
+			</h2>
 			<span class="section-meta">started { p.Downloads.Since }</span>
 		</div>
 		<table class="data-table downloads-table">
@@ -130,17 +148,4 @@ templ downloads(p cachePage) {
 			</tfoot>
 		</table>
 	</section>
-}
-
-// figureTile is one of a dl's figures, in a box.
-templ figureTile(t tile) {
-	<div>
-		<dt>{ t.Name }</dt>
-		<dd>
-			{ t.Value }
-			if t.Note != "" {
-				<small>{ t.Note }</small>
-			}
-		</dd>
-	</div>
 }

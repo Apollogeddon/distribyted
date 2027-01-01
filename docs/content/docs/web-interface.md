@@ -158,7 +158,7 @@ played.
 
 By default a tenth of the cache (`protected_cache_percent`) is kept for the start and end of
 every file large enough to play, which only other files' starts can evict, so a film played
-through doesn't make everything else wait for peers again. The boxes at the top say how
+through doesn't make everything else wait for peers again. **Space used** also says how
 long the latest files opened waited for their first byte, usually and at the slow end, and how
 much of that share is in use.
 
