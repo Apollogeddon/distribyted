@@ -136,7 +136,7 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		pages.GET("/cache", cachePageHandler(fc, ss, s))
 		pages.GET("/cache/list", cacheListHandler(fc, ss, s))
 		pages.DELETE("/cache/torrents/:hash", cacheFreeHandler(fc, ss, s))
-		su := &setup{session: se, ss: ss, svc: s, conf: conf, fusePath: fusePath, mounted: o.mounted != nil}
+		su := &setup{session: se, ss: ss, svc: s, conf: conf}
 		pages.GET("/setup", su.show)
 		pages.POST("/setup", su.save)
 		pages.POST("/setup/pause", su.pause)
@@ -158,8 +158,8 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		pages.GET("/files/rename", filesRenameFormHandler)
 		pages.POST("/files/rename", filesRenameHandler(lfs))
 		pages.DELETE("/files/entry", filesDeleteHandler(lfs))
-		pages.GET("/files/readiness", filesReadinessHandler(lfs, conf))
-		pages.POST("/files/prepare", filesPrepareHandler(lfs, conf))
+		pages.GET("/files/readiness", filesReadinessHandler(lfs, ch))
+		pages.POST("/files/prepare", filesPrepareHandler(lfs, ch))
 		pages.GET("/version/api", qBitWebapiVersionHandler)
 	}
 

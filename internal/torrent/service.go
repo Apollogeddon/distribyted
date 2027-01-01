@@ -126,6 +126,9 @@ type Service struct {
 	// keeper saves torrents to disk, once KeepCopies was called
 	keeper     *keeper
 	keepLimits atomic.Pointer[KeepLimits]
+	// pausing is held while which are paused changes, so that what they may send ends up matching it
+	pausing sync.Mutex
+	servers []*Server
 
 	log                     zerolog.Logger
 	addTimeout, readTimeout int

@@ -109,15 +109,15 @@ func newReadinessView(cfs containerFS, conf *config.Root, p string) readinessVie
 	return v
 }
 
-var filesReadinessHandler = func(cfs containerFS, conf *config.Root) gin.HandlerFunc {
+var filesReadinessHandler = func(cfs containerFS, ch *config.Handler) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		v := newReadinessView(cfs, conf, c.Query("path"))
+		v := newReadinessView(cfs, ch.Now(), c.Query("path"))
 		triggerAfterSwap(c, map[string]any{"open-dialog": "file-dialog"})
 		render(c, http.StatusOK, readinessDialog(v))
 	}
 }
 
-var filesPrepareHandler = func(cfs containerFS, conf *config.Root) gin.HandlerFunc {
+var filesPrepareHandler = func(cfs containerFS, ch *config.Handler) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		p := path.Clean("/" + c.PostForm("path"))
 		pf, ok := preparerAt(cfs, p)
@@ -133,7 +133,7 @@ var filesPrepareHandler = func(cfs containerFS, conf *config.Root) gin.HandlerFu
 		case "start":
 			want, msg = dfs.PrepareStart, "Downloading the start and end of “"+path.Base(p)+"”."
 		case "all":
-			if v := newReadinessView(cfs, conf, p); v.WholeTooBig != "" {
+			if v := newReadinessView(cfs, ch.Now(), p); v.WholeTooBig != "" {
 				c.String(http.StatusUnprocessableEntity, v.WholeTooBig)
 				return
 			}
@@ -152,7 +152,7 @@ var filesPrepareHandler = func(cfs containerFS, conf *config.Root) gin.HandlerFu
 			"files-changed": true,
 			"toast":         toast{Level: "success", Message: msg},
 		})
-		render(c, http.StatusOK, readinessDialog(newReadinessView(cfs, conf, p)))
+		render(c, http.StatusOK, readinessDialog(newReadinessView(cfs, ch.Now(), p)))
 	}
 }
 

@@ -60,6 +60,8 @@ type Server struct {
 	mu sync.RWMutex
 	t  *torrent.Torrent
 	si ServerInfo
+	// paused is whether the folder is sent to nobody
+	paused bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -252,6 +254,10 @@ func (s *Server) makeMagnet() error {
 		to = add()
 	}
 
+	s.mu.RLock()
+	s.pauseLocked(to)
+	s.mu.RUnlock()
+
 	tks := s.trackers()
 
 	err := to.MergeSpec(&torrent.TorrentSpec{
@@ -277,6 +283,7 @@ func (s *Server) makeMagnet() error {
 		fs.DropWhenIdle(old.InfoHash().HexString(), old.Drop)
 	}
 	s.t = to
+	s.pauseLocked(to)
 	s.si.Magnet = m.String()
 	s.si.Folder = s.cfg.Path
 	s.si.Name = s.cfg.Name
@@ -287,6 +294,24 @@ func (s *Server) makeMagnet() error {
 	s.log.Info().Str(dlog.KeyHash, ih.HexString()).Msg("new torrent is ready")
 
 	return nil
+}
+
+// pause stops sending the folder to others, or goes on with it.
+func (s *Server) pause(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.paused = on
+	if s.t != nil {
+		s.pauseLocked(s.t)
+	}
+}
+
+func (s *Server) pauseLocked(t *torrent.Torrent) {
+	if s.paused {
+		t.DisallowDataUpload()
+	} else {
+		t.AllowDataUpload()
+	}
 }
 
 func (s *Server) updateState(ss ServerState) {

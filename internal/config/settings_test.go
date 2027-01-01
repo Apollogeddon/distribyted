@@ -116,3 +116,43 @@ func TestHours(t *testing.T) {
 	require.False(t, none.Has(at(0, 0)))
 	require.Empty(t, none.String())
 }
+
+// One that no longer fits doesn't cost the others, now or at the next change.
+func TestSettings_KeepsThoseThatFit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, savedName)
+	const saved = "torrent:\n  seed: true\n  later: 1\n  save_at_once: 0\n  protected_cache_percent: 95\nlog: 5\n"
+	require.NoError(t, os.WriteFile(path, []byte(saved), 0o600))
+	h := settingsFrom(t, dir, "")
+	require.True(t, h.Now().Torrent.Seed)
+	require.Equal(t, 3, h.Now().Torrent.SaveAtOnce)
+	require.NoError(t, h.Change(map[string]string{"torrent.download_limit": "5"}))
+	now := settingsFrom(t, dir, "").Now().Torrent
+	require.True(t, now.Seed)
+	require.Equal(t, int64(5), now.DownloadLimit)
+	old, err := os.ReadFile(path + ".old")
+	require.NoError(t, err)
+	require.Equal(t, saved, string(old))
+}
+
+func TestSettings_StartsWithoutAFileItCantOpen(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, savedName), 0o700))
+	require.Error(t, settingsFrom(t, dir, "").Change(map[string]string{"torrent.seed": "true"}))
+}
+
+func TestSettings_LeavesAWayToConnect(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, settingsFrom(t, dir, "").Change(map[string]string{"torrent.disable_utp": "true"}))
+	now := settingsFrom(t, dir, "  disable_tcp: true\n").Now().Torrent
+	require.True(t, now.DisableTCP)
+	require.False(t, now.DisableUTP)
+	now = settingsFrom(t, dir, "  disable_tcp: true\n  disable_utp: true\n").Now().Torrent
+	require.True(t, now.DisableTCP && now.DisableUTP, "the file's own word")
+}
+
+func TestSettings_AnEmptyLogSection(t *testing.T) {
+	h := settingsFrom(t, t.TempDir(), "log:\n")
+	require.NoError(t, h.Change(map[string]string{"log.debug": "true"}))
+	require.Zero(t, h.Now().Log.MaxBackups+h.Now().Log.MaxSize)
+}

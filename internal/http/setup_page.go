@@ -20,11 +20,9 @@ import (
 
 type setup struct {
 	session
-	ss       *torrent.Stats
-	svc      torrentService
-	conf     *config.Root
-	fusePath string
-	mounted  bool
+	ss   *torrent.Stats
+	svc  torrentService
+	conf *config.Root
 }
 
 type setupPage struct {
@@ -62,7 +60,9 @@ type setupRow struct {
 
 type setupInput struct {
 	Name, Label, Value string
-	Options            []setupOption
+	// Was is what it is now, sent along: a page left open mustn't undo what was changed elsewhere since.
+	Was     string
+	Options []setupOption
 }
 
 type setupOption struct{ Value, Label string }
@@ -112,6 +112,16 @@ var (
 	hoursOffered = []string{"", "07:00-23:00", "09:00-17:00", "17:00-23:00", "23:00-07:00"}
 )
 
+// both is the input of a row that stands for two settings, and those of them that the file doesn't set. Without
+// another choice left, there's no input.
+func (s *setup) both(in *setupInput, keys ...string) (*setupInput, []string) {
+	keys = slices.DeleteFunc(keys, s.ch.Fixed)
+	if len(keys) == 0 || len(in.Options) < 2 {
+		return nil, nil
+	}
+	return in, keys
+}
+
 // row can be changed when the file sets none of what its input stands for. typed is what was sent, when it couldn't
 // be saved.
 func (s *setup) row(name, value string, in *setupInput, typed map[string]string, keys ...string) setupRow {
@@ -125,6 +135,7 @@ func (s *setup) row(name, value string, in *setupInput, typed map[string]string,
 	if slices.ContainsFunc(keys, s.ch.Fixed) {
 		return r
 	}
+	in.Was = in.Value
 	if v, ok := typed[in.Name]; ok {
 		in.Value = v
 	}
@@ -151,14 +162,25 @@ func (s *setup) page(typed map[string]string) setupPage {
 		upload, uploadIs = speedText(t.UploadLimit), strconv.FormatInt(t.UploadLimit, 10)
 	}
 	uploads := pick(uploadField, "Upload", t.UploadLimit, speedText, speeds...)
-	uploads.Value, uploads.Options = uploadIs, append([]setupOption{{"off", "Off"}}, uploads.Options...)
+	if s.ch.Fixed(uploadKey) {
+		uploads.Options = []setupOption{{uploads.Value, speedText(t.UploadLimit)}}
+	}
+	uploads.Value = uploadIs
+	switch {
+	case !s.ch.Fixed(seedKey):
+		uploads.Options = append([]setupOption{{"off", "Off"}}, uploads.Options...)
+	case !t.Seed:
+		uploads.Options = nil
+	}
+	uploads, uploadKeys := s.both(uploads, seedKey, uploadKey)
 	hours, _ := config.ParseHours(t.SlowerHours)
 	connects := connectsBy(t)
+	connectsIn, connectsKeys := s.both(s.connectsInput(t), tcpKey, utpKey)
 	p := setupPage{
 		Cards: []setupCard{
 			{"Speed", "gauge", []setupRow{
 				s.noted(row("Download", speedText(t.DownloadLimit), pick("torrent.download_limit", "Download", t.DownloadLimit, speedText, speeds...)), slowerDownKey, t.SlowerDownloadLimit),
-				s.noted(row("Upload", upload, uploads, seedKey, uploadKey), slowerUpKey, t.SlowerUploadLimit),
+				s.noted(row("Upload", upload, uploads, uploadKeys...), slowerUpKey, t.SlowerUploadLimit),
 				row("Slower hours", hoursText(hours.String()), offerHours(hours.String())),
 				row("Connections", connectionsText(int64(t.MaxConnsPerTorrent)), pick("torrent.max_conns_per_torrent", "Connections", int64(t.MaxConnsPerTorrent), connectionsText, 25, 50, 100, 200)),
 			}},
@@ -181,7 +203,7 @@ func (s *setup) page(typed map[string]string) setupPage {
 				row("Largest file to unpack", sizeOrAny(t.ArchiveExtractLimit), pick("torrent.archive_extract_limit", "Largest file to unpack", t.ArchiveExtractLimit, sizeOrAny, -1, 1<<10, 2<<10, 4<<10, 10<<10, 20<<10)),
 			}},
 			{"Network", "waypoints", []setupRow{
-				row("Connects by", connectsText[connects], connectsInput(connects), tcpKey, utpKey),
+				row("Connects by", connectsText[connects], connectsIn, connectsKeys...),
 				row("DHT", onText(!t.DisableDHT), onOff("torrent.disable_dht", "DHT", t.DisableDHT, true)),
 				row("IPv6", onText(!t.DisableIPv6), onOff("torrent.disable_ipv6", "IPv6", t.DisableIPv6, true)),
 				row("UPnP", onText(!t.DisableUPnP), onOff("torrent.disable_upnp", "UPnP", t.DisableUPnP, true)),
@@ -288,9 +310,17 @@ func hoursText(hours string) string {
 
 var connectsText = map[string]string{"tcp": "TCP", "utp": "uTP", "both": "TCP and uTP", "": "Nothing"}
 
-func connectsInput(by string) *setupInput {
-	in := &setupInput{Name: connectsField, Label: "Connects by", Value: by}
+// connectsOff is which are turned off for each choice: TCP and uTP.
+var connectsOff = map[string][2]bool{"both": {false, false}, "tcp": {false, true}, "utp": {true, false}}
+
+// connectsInput has the choices that the file leaves.
+func (s *setup) connectsInput(t *config.TorrentGlobal) *setupInput {
+	in := &setupInput{Name: connectsField, Label: "Connects by", Value: connectsBy(t)}
 	for _, v := range []string{"both", "tcp", "utp"} {
+		off := connectsOff[v]
+		if s.ch.Fixed(tcpKey) && off[0] != t.DisableTCP || s.ch.Fixed(utpKey) && off[1] != t.DisableUTP {
+			continue
+		}
 		in.Options = append(in.Options, setupOption{v, connectsText[v]})
 	}
 	return in
@@ -316,9 +346,10 @@ func (s *setup) streamedFrom() string {
 }
 
 func logDetail(debug bool) *setupInput {
-	in := onOff("log.debug", "Log detail", debug, false)
-	in.Options = []setupOption{{"false", "Normal"}, {"true", "Everything"}}
-	return in
+	return &setupInput{
+		Name: "log.debug", Label: "Log detail", Value: strconv.FormatBool(debug),
+		Options: []setupOption{{"false", "Normal"}, {"true", "Everything"}},
+	}
 }
 
 // logFileSize is what a log file grows to, in MB, for which 0 is 100.
@@ -329,9 +360,8 @@ func logFileSize(l *config.Log) int {
 	return l.MaxSize
 }
 
-func (s *setup) slowerButton(t *config.TorrentGlobal, typed map[string]string) *slowerButton {
-	on := s.speed.Slower()
-	var inputs []setupInput
+// slowerInputs are the slower speeds that can be changed.
+func (s *setup) slowerInputs(t *config.TorrentGlobal, typed map[string]string) (inputs []setupInput) {
 	for _, r := range []setupRow{
 		s.row("", "", pick(slowerDownKey, "Download", t.SlowerDownloadLimit, sameOr, slowerSpeeds...), typed),
 		s.row("", "", pick(slowerUpKey, "Upload", t.SlowerUploadLimit, sameOr, slowerSpeeds...), typed),
@@ -340,6 +370,11 @@ func (s *setup) slowerButton(t *config.TorrentGlobal, typed map[string]string) *
 			inputs = append(inputs, *r.Input)
 		}
 	}
+	return inputs
+}
+
+func (s *setup) slowerButton(t *config.TorrentGlobal, typed map[string]string) *slowerButton {
+	on, inputs := s.speed.Slower(), s.slowerInputs(t, typed)
 	if !on && len(inputs) > 0 {
 		return &slowerButton{Inputs: inputs}
 	}
@@ -440,7 +475,7 @@ func secondsText(n int64) string {
 
 func (s *setup) show(c *gin.Context) { render(c, http.StatusOK, setupView(s.page(nil))) }
 
-// inputs are all those on the page.
+// inputs are all those on the page, and those of the dialog, which another page may still have open.
 func (s *setup) inputs() (all []setupInput) {
 	p := s.page(nil)
 	for _, card := range p.Cards {
@@ -450,13 +485,13 @@ func (s *setup) inputs() (all []setupInput) {
 			}
 		}
 	}
-	if p.Slower != nil {
-		all = append(all, p.Slower.Inputs...)
+	if t := s.ch.Now().Torrent; t != nil {
+		all = append(all, s.slowerInputs(t, nil)...)
 	}
 	return all
 }
 
-// changes are the settings in the form that aren't what they are now.
+// changes are the settings in the form that were changed there, and aren't that already. typed is what was picked.
 func (s *setup) changes(c *gin.Context) (typed, changes map[string]string) {
 	typed, changes = map[string]string{}, map[string]string{}
 	for _, in := range s.inputs() {
@@ -465,12 +500,14 @@ func (s *setup) changes(c *gin.Context) (typed, changes map[string]string) {
 			continue
 		}
 		v = strings.TrimSpace(v)
+		if was, sent := c.GetPostForm("was:" + in.Name); v == in.Value || sent && v == was {
+			continue
+		}
 		typed[in.Name] = v
 		switch {
-		case v == in.Value:
 		case in.Name == connectsField:
-			if slices.Contains([]string{"tcp", "utp", "both"}, v) {
-				changes[tcpKey], changes[utpKey] = strconv.FormatBool(v == "utp"), strconv.FormatBool(v == "tcp")
+			if off, ok := connectsOff[v]; ok {
+				changes[tcpKey], changes[utpKey] = strconv.FormatBool(off[0]), strconv.FormatBool(off[1])
 			}
 		case in.Name == uploadField && v == "off":
 			changes[seedKey] = "false"
@@ -478,6 +515,11 @@ func (s *setup) changes(c *gin.Context) (typed, changes map[string]string) {
 			changes[seedKey], changes[uploadKey] = "true", v
 		default:
 			changes[in.Name] = v
+		}
+	}
+	for _, two := range []string{tcpKey, utpKey, seedKey, uploadKey} {
+		if s.ch.Fixed(two) {
+			delete(changes, two)
 		}
 	}
 	return typed, changes

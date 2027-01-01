@@ -99,17 +99,16 @@ func (c *Handler) Get() (*Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(set.saved) > 0 {
-		with, err := set.build()
-		if err == nil {
-			err = validateNumbers(with)
+	// a file that's wrong itself is turned down by Validate
+	if validateNumbers(conf) == nil {
+		if err := set.keepWhatFits(); err != nil {
+			log.Warn().Err(err).Str("path", set.path).Msg("some of what was set on the Setup page can't be used, and was left out")
+			set.setAside()
 		}
-		if err != nil {
-			// a start with the file alone beats none, and the page shows what's in force
-			log.Warn().Err(err).Str("path", set.path).Msg("what was set on the Setup page can't be used, and was left out")
-			set.saved = nil
-		} else {
-			conf = with
+		if len(set.saved) > 0 {
+			if conf, err = set.build(); err != nil {
+				return nil, err
+			}
 		}
 	}
 

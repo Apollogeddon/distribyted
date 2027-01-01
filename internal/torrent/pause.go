@@ -1,11 +1,14 @@
 package torrent
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/anacrolix/torrent/metainfo"
 
 	"github.com/Apollogeddon/distribyted/internal/config"
 	"github.com/Apollogeddon/distribyted/internal/fs"
@@ -74,18 +77,49 @@ func (s *Service) KeepPauses(path string) error {
 	return err
 }
 
+// sharedFolders stands for the torrents of the "servers" folders among the paused: they're in no route, and their hash
+// changes with what's in the folder.
+const sharedFolders = "shared folders"
+
+// PauseWith has the folders shared as torrents pause with everything else.
+func (s *Service) PauseWith(servers []*Server) {
+	s.servers = servers
+	for _, v := range servers {
+		v.pause(s.s.pauses.has(sharedFolders))
+	}
+}
+
+// here are the torrents in the routes, and those still being added to one.
+func (s *Service) here() map[string]bool {
+	out := map[string]bool{}
+	s.adds.Lock()
+	for h := range s.adding {
+		// one from a file that can't be read has its path there
+		if len(h) == hex.EncodedLen(metainfo.HashSize) {
+			out[h] = true
+		}
+	}
+	s.adds.Unlock()
+	for h := range s.s.GetAllTorrents() {
+		out[h] = true
+	}
+	return out
+}
+
 // everyTorrent is what hashes is for all of them, as in the qBittorrent API.
 const everyTorrent = "all"
 
 // Pause pauses torrents, by hash. "all" on its own is every torrent, and those added until they're resumed.
 func (s *Service) Pause(hashes []string) error {
-	here := s.s.GetAllTorrents()
+	s.pausing.Lock()
+	defer s.pausing.Unlock()
+	here := s.here()
 	return s.pausesChanged(s.s.pauses.change(func(all bool, paused map[string]bool) (bool, map[string]bool) {
 		if all || isAll(hashes) {
 			return true, map[string]bool{}
 		}
 		for _, h := range hashes {
-			if h = strings.ToLower(h); here[h] != nil {
+			if h = strings.ToLower(h); here[h] {
 				paused[h] = true
 			}
 		}
@@ -95,12 +129,14 @@ func (s *Service) Pause(hashes []string) error {
 
 // Resume goes on with them.
 func (s *Service) Resume(hashes []string) error {
-	here := s.s.GetAllTorrents()
+	s.pausing.Lock()
+	defer s.pausing.Unlock()
+	here := s.here()
 	return s.pausesChanged(s.s.pauses.change(func(all bool, paused map[string]bool) (bool, map[string]bool) {
 		if isAll(hashes) {
 			return false, map[string]bool{}
 		}
-		hashes := slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return here[strings.ToLower(h)] == nil })
+		hashes := slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return !here[strings.ToLower(h)] })
 		if len(hashes) == 0 {
 			return all, paused
 		}
@@ -108,6 +144,7 @@ func (s *Service) Resume(hashes []string) error {
 			for h := range here {
 				paused[h] = true
 			}
+			paused[sharedFolders] = true
 		}
 		for _, h := range hashes {
 			delete(paused, strings.ToLower(h))
@@ -126,6 +163,9 @@ func (s *Service) pausesChanged(err error) error {
 	}
 	for hash, t := range s.s.GetAllTorrents() {
 		s.pauseUpload(hash, t)
+	}
+	for _, v := range s.servers {
+		v.pause(s.s.pauses.has(sharedFolders))
 	}
 	if s.keeper != nil {
 		s.keeper.pausesChanged()

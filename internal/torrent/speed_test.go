@@ -77,3 +77,27 @@ func TestSpeed_Hours(t *testing.T) {
 	s.Set(&config.TorrentGlobal{})
 	require.False(t, s.Slower())
 }
+
+// What was switched by hand lasts over a restart, until the hours begin or end.
+func TestSpeed_ByHandOverARestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "speed.json")
+	at := time.Date(2026, 1, 1, 23, 0, 0, 0, time.UTC)
+	conf := &config.TorrentGlobal{SlowerHours: "22:00-07:00"}
+	start := func() *Speed {
+		s := NewSpeed(path)
+		s.clock = func() time.Time { return at }
+		s.Set(conf)
+		return s
+	}
+	s := start()
+	require.True(t, s.Slower())
+	s.SetSlower(false)
+	require.False(t, start().Slower())
+	at = at.Add(12 * time.Hour)
+	s = start()
+	require.False(t, s.Slower())
+	s.SetSlower(true)
+	require.True(t, start().Slower())
+	conf.SlowerHours = "12:00-13:00"
+	require.False(t, start().Slower(), "other hours")
+}
