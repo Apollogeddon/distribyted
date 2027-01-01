@@ -189,3 +189,10 @@ func BenchmarkDashboardRefresh(b *testing.B) {
 		})
 	}
 }
+
+// What's being saved has a heading, which counts those that aren't listed.
+func TestDashboard_SavesHeading(t *testing.T) {
+	body := renderToString(t, dashboardView(dashboardStats{Torrents: 1, Saves: []saveView{{ID: "save-1", Title: "Moss"}}, MoreSaves: 2}))
+	require.Contains(t, body, `id="saves-title"`)
+	require.Contains(t, body, "and 2 more")
+}

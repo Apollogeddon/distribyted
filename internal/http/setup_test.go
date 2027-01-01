@@ -184,7 +184,7 @@ func TestSetup_Changes(t *testing.T) {
 		now.DownloadLimit, now.UploadLimit, now.Seed, now.DisableUTP, now.DisableTCP, now.SlowerHours, now.SaveAtOnce,
 	})
 	page = e.get("/setup")
-	for _, want := range []string{"After a restart", ">500 KB/s</option>", ">22:00 to 07:00</option>", `value="1024" selected>1 MB/s`} {
+	for _, want := range []string{"After a restart", ">500 KiB/s</option>", ">22:00 to 07:00</option>", `value="1024" selected>1 MiB/s`} {
 		require.Contains(t, page, want, "what isn't among the usual choices is there as well")
 	}
 	require.Equal(t, http.StatusOK, e.post("/setup", "upload", "off"))
@@ -215,8 +215,8 @@ func TestSetup_Slower(t *testing.T) {
 	// with both in the file there's nothing to pick
 	e = newSetupEnv(t, "  slower_download_limit: 5120\n  slower_upload_limit: 256\n", "  setup: view\n")
 	page := e.get("/setup")
-	require.Contains(t, page, "Slow down to 5 MB/s down and 256 KB/s up?")
-	require.Contains(t, page, "256 KB/s when slower")
+	require.Contains(t, page, "Slow down to 5 MiB/s down and 256 KiB/s up?")
+	require.Contains(t, page, "256 KiB/s when slower")
 	require.NotContains(t, page, "Slow down?")
 }
 
@@ -225,7 +225,7 @@ func TestSetup_View(t *testing.T) {
 	page := e.get("/setup")
 	require.NotContains(t, page, "Save it")
 	require.NotContains(t, page, "<select")
-	require.Contains(t, page, "20 GB")
+	require.Contains(t, page, "20 GiB")
 	require.Equal(t, http.StatusOK, e.post("/setup", "torrent.download_limit", "5"))
 	require.Zero(t, e.ch.Now().Torrent.DownloadLimit)
 	require.Equal(t, http.StatusConflict, e.post("/api/v2/transfer/setDownloadLimit", "limit", "4096"))

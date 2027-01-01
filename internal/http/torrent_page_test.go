@@ -3,6 +3,7 @@ package http
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/anacrolix/torrent/metainfo"
@@ -160,4 +161,12 @@ func TestTorrentPage_MagnetAndRelease(t *testing.T) {
 	require.NotContains(t, body, "torrent-peers", "nobody is connected")
 	p.Torrent.Library = libraryName{Title: "Moss (2021)"}
 	require.Contains(t, renderToString(t, torrentDetailBody(p)), `<p class="torrent-release">Moss.2021.1080p</p>`)
+}
+
+// The torrent's state and buttons come first, then a tile for each figure.
+func TestTorrentPage_FigureTiles(t *testing.T) {
+	p := torrentPage{Torrent: torrentView{Name: "Moss", Health: health{Level: "warn", Label: "1 seeder", Reason: "Only one peer has all of it."}}}
+	body := renderToString(t, torrentDetailBody(p))
+	require.Equal(t, len(p.tiles()), strings.Count(body, `class="tile figure"`))
+	require.Less(t, strings.Index(body, "Only one peer has all of it."), strings.Index(body, `class="tile figure"`))
 }

@@ -50,7 +50,7 @@ templ linksList(p linksPage) {
 			</div>
 		}
 		if len(p.Links) > 0 {
-			<ul class="links">
+			<ul class="tile rows">
 				for _, l := range p.Links {
 					@linkRow(l)
 				}

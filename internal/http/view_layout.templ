@@ -210,7 +210,7 @@ templ dialogHead(id, title string) {
 }
 
 templ emptyState(iconName string) {
-	<div class="empty">
+	<div class="tile empty">
 		@icon(iconName)
 		<p>
 			{ children... }
@@ -286,7 +286,7 @@ templ healthBanner(items []bannerItem) {
 // more is what most people don't need, closed until it's asked for. It stays open through a
 // refresh, by its id.
 templ more(id, label string) {
-	<details class="more" id={ id }>
+	<details class="tile more" id={ id }>
 		<summary>{ label }</summary>
 		<div class="more-body">
 			{ children... }

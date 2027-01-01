@@ -45,7 +45,7 @@ templ filesList(p filesPage) {
 				This folder is empty.
 			}
 		} else {
-			<ul class="files">
+			<ul class="tile rows files">
 				for _, e := range p.Entries {
 					@fileRow(e)
 				}

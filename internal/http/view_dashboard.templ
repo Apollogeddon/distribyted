@@ -28,9 +28,12 @@ templ dashboardStatsView(st dashboardStats) {
 			}
 			@figures(st)
 			<div class="columns columns-side">
-				<section aria-labelledby="speed-title">
+				<section class="tile speed" aria-labelledby="speed-title">
 					<div class="section-head">
-						<h2 id="speed-title">Speed, last minute</h2>
+						<h2 id="speed-title">
+							@icon("gauge")
+							Speed, last minute
+						</h2>
 						<ul class="legend">
 							<li><span class="swatch down"></span> Download <strong>{ st.Down }</strong></li>
 							<li><span class="swatch up"></span> Upload <strong>{ st.Up }</strong></li>
@@ -47,7 +50,7 @@ templ dashboardStatsView(st dashboardStats) {
 // stateLine is whether it's working, in a line, and where to go when something isn't. The
 // words change only when that does, so a screen reader isn't told the same twice.
 templ stateLine(s stateView) {
-	<div class={ "state", "state-" + s.Level }>
+	<div class={ "tile", "state", "state-" + s.Level }>
 		@icon(s.Icon())
 		<p>
 			<span role="status">{ s.Text }</span>
@@ -61,8 +64,17 @@ templ stateLine(s stateView) {
 // saves is what's being saved to disk: a bar while it goes on, a mark once it's there, or the
 // one line that says why it stopped. The rest is on the torrent's page.
 templ saves(st dashboardStats) {
-	<section aria-label="Saving to disk">
-		<ul class="saves">
+	<section class="tile" aria-labelledby="saves-title">
+		<div class="section-head">
+			<h2 id="saves-title">
+				@icon("hard-drive")
+				Saving to disk
+			</h2>
+			if st.MoreSaves > 0 {
+				<span class="section-meta">and { fmt.Sprint(st.MoreSaves) } more</span>
+			}
+		</div>
+		<ul class="rows row-pairs">
 			for _, s := range st.Saves {
 				<li class="save" id={ s.ID }>
 					<a class="save-name" href={ templ.SafeURL(s.Href) }>{ s.Title }</a>
@@ -73,9 +85,6 @@ templ saves(st dashboardStats) {
 				</li>
 			}
 		</ul>
-		if st.MoreSaves > 0 {
-			<p class="quiet">and { fmt.Sprint(st.MoreSaves) } more</p>
-		}
 	</section>
 }
 
@@ -96,7 +105,7 @@ templ saveBar(s saveView) {
 // linking to where its detail is.
 templ figures(st dashboardStats) {
 	<section class="figures" aria-label="Figures">
-		<a class="figure" href={ templ.SafeURL(st.TorrentsHref()) }>
+		<a class="tile figure" href={ templ.SafeURL(st.TorrentsHref()) }>
 			<p class="figure-label">Torrents</p>
 			<p class="figure-value">{ fmt.Sprint(st.Torrents) }</p>
 			if st.Torrents > st.Unknown {
@@ -106,7 +115,7 @@ templ figures(st dashboardStats) {
 				<p class="figure-note">{ note }</p>
 			}
 		</a>
-		<a class="figure" href="/cache">
+		<a class="tile figure" href="/cache">
 			<p class="figure-label">Cache</p>
 			if st.HasCache {
 				<p class="figure-value">{ fmt.Sprint(st.CachePercent) }%</p>
@@ -116,7 +125,7 @@ templ figures(st dashboardStats) {
 				<p class="figure-value">Off</p>
 			}
 		</a>
-		<a class="figure" href="/cache#downloads-title">
+		<a class="tile figure" href="/cache#downloads-title">
 			<p class="figure-label">Downloaded</p>
 			<p class="figure-value">{ st.Fetched.Size }</p>
 			<p class="figure-note">{ st.Fetched.When }</p>
@@ -129,9 +138,12 @@ templ figures(st dashboardStats) {
 
 // recentlyAdded is the torrents added last, wherever they came from.
 templ recentlyAdded(st dashboardStats) {
-	<section aria-labelledby="recent-title">
+	<section class="tile" aria-labelledby="recent-title">
 		<div class="section-head">
-			<h2 id="recent-title">Recently added</h2>
+			<h2 id="recent-title">
+				@icon("clock")
+				Recently added
+			</h2>
 			if len(st.Recent) > 0 {
 				<a href="/routes?sort=newest">All torrents</a>
 			}
@@ -139,7 +151,7 @@ templ recentlyAdded(st dashboardStats) {
 		if len(st.Recent) == 0 {
 			<p class="quiet">Torrents show here from the next one you add.</p>
 		} else {
-			<ul class="recent">
+			<ul class="rows recent">
 				for _, t := range st.Recent {
 					<li id={ t.ID }>
 						<a href={ templ.SafeURL(t.Href) }>{ t.Title }</a>
@@ -158,14 +170,17 @@ templ recentlyAdded(st dashboardStats) {
 
 // needsYou is what's wrong: its name, what's wrong with it, and the one thing to do.
 templ needsYou(st dashboardStats) {
-	<section aria-labelledby="needs-title">
+	<section class="tile" aria-labelledby="needs-title">
 		<div class="section-head">
-			<h2 id="needs-title">Needs you</h2>
+			<h2 id="needs-title">
+				@icon("triangle-alert")
+				Needs you
+			</h2>
 			if st.StuckTotal > maxStuck {
 				<a href="/routes?sort=attention">All { fmt.Sprint(st.StuckTotal) } torrents</a>
 			}
 		</div>
-		<ul class="needs">
+		<ul class="rows">
 			for _, n := range st.Needs {
 				<li class="need" id={ n.ID }>
 					<div class="need-what">
@@ -192,14 +207,14 @@ templ needsYou(st dashboardStats) {
 // firstTorrent is what a new server shows in place of what's playing.
 templ firstTorrent(routes []string) {
 	if len(routes) > 0 {
-		<section class="card empty" aria-labelledby="first-title">
+		<section class="tile empty" aria-labelledby="first-title">
 			@icon("folders")
 			<h2 id="first-title">Add your first torrent</h2>
 			<p>Paste a magnet link and its files show in every mount. They download as they're played.</p>
 			@addMagnetButton()
 		</section>
 	} else {
-		<section class="card empty" aria-labelledby="first-title">
+		<section class="tile empty" aria-labelledby="first-title">
 			@icon("folders")
 			<h2 id="first-title">Add your first route</h2>
 			<p>A route is a folder that torrents go in. Add one, such as <code>- name: films</code>, under <code>routes</code> in the configuration file, then restart distribyted.</p>
@@ -210,9 +225,12 @@ templ firstTorrent(routes []string) {
 // nowPlaying is the files being read now, as a player streams them, each on a rail that
 // shows what has played, what's cached ahead, and which parts of the file are cached.
 templ nowPlaying(st dashboardStats) {
-	<section aria-labelledby="playing-title">
+	<section class="tile" aria-labelledby="playing-title">
 		<div class="section-head">
-			<h2 id="playing-title">Now playing</h2>
+			<h2 id="playing-title">
+				@icon("play")
+				Now playing
+			</h2>
 			if len(st.Playing) > 0 {
 				<span class="section-meta">{ countOf(len(st.Playing), "stream") }</span>
 			}
@@ -220,7 +238,7 @@ templ nowPlaying(st dashboardStats) {
 		if len(st.Playing) == 0 {
 			<p class="quiet">Nothing is being read. A file shows here while a player streams it.</p>
 		} else {
-			<ul class="streams">
+			<ul class="rows">
 				for _, p := range st.Playing {
 					<li class="stream" id={ p.ID }>
 						<div class="row-head">
