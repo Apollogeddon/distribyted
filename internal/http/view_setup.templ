@@ -154,6 +154,7 @@ templ setupRowView(r setupRow, mixed bool) {
 }
 
 templ setupSelect(in setupInput) {
+	<input type="hidden" name={ "was:" + in.Name } value={ in.Was }/>
 	<select class="input" name={ in.Name } aria-label={ in.Label }>
 		for _, o := range in.Options {
 			<option value={ o.Value } selected?={ o.Value == in.Value }>{ o.Label }</option>

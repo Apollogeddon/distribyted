@@ -178,6 +178,9 @@ Logins, addresses, folders and routes are only shown. With `http.setup: view` in
 **Slower** asks how slow, and **Faster** goes back. To be slower at set times instead, save those speeds there and pick
 **Slower hours**.
 
+A higher limit, or **Faster**, can take a little while to show: peers already waiting for their turn under a very low
+limit finish that wait first.
+
 Each setting has a few usual choices. Any other value goes in the configuration file.
 
 ## System

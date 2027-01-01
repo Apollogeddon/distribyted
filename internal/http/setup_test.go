@@ -247,3 +247,42 @@ func TestSetup_Actions(t *testing.T) {
 	e.svc.pauseErr = errors.New("the disk is full")
 	require.Equal(t, http.StatusInternalServerError, e.post("/setup/pause", "on", "true"))
 }
+
+// The file can set one of the two settings that a row stands for.
+func TestSetup_RowsOfTwoSettings(t *testing.T) {
+	e := newSetupEnv(t, "  seed: true\n  disable_tcp: false\n", "")
+	page := e.get("/setup")
+	require.NotContains(t, page, `<option value="off"`)
+	require.Contains(t, page, `<option value="tcp"`)
+	require.NotContains(t, page, `<option value="utp"`)
+	require.Equal(t, http.StatusOK, e.post("/setup", "upload", "1024", "connects", "tcp"))
+	require.Equal(t, int64(1024), e.ch.Now().Torrent.UploadLimit)
+	require.True(t, e.ch.Now().Torrent.DisableUTP)
+
+	e = newSetupEnv(t, "  upload_limit: 300\n  disable_tcp: true\n", "")
+	page = e.get("/setup")
+	require.NotContains(t, page, `name="connects"`, "nothing else is left")
+	require.Contains(t, page, `<option value="300"`)
+	require.NotContains(t, page, `<option value="0">No limit</option><option value="300"`)
+	require.Equal(t, http.StatusOK, e.post("/setup", "upload", "300"))
+	require.True(t, e.ch.Now().Torrent.Seed)
+
+	e = newSetupEnv(t, "  seed: false\n", "")
+	require.NotContains(t, e.get("/setup"), `name="upload"`)
+}
+
+// A page left open doesn't undo what was changed elsewhere.
+func TestSetup_SavesOnlyWhatWasPicked(t *testing.T) {
+	e := newSetupEnv(t, "", "")
+	require.Contains(t, e.get("/setup"), `name="was:torrent.download_limit" value="0"`)
+	require.Equal(t, http.StatusOK, e.post("/api/v2/transfer/setDownloadLimit", "limit", "5242880"))
+	require.Equal(t, http.StatusOK, e.post("/setup", "was:torrent.download_limit", "0", "torrent.download_limit", "0",
+		"was:log.debug", "false", "log.debug", "true"))
+	require.Equal(t, int64(5120), e.ch.Now().Torrent.DownloadLimit)
+	require.True(t, e.ch.Now().Log.Debug)
+
+	// and the slower speeds count when it was slowed down elsewhere meanwhile
+	e.speed.SetSlower(true)
+	require.Equal(t, http.StatusOK, e.post("/setup/slower", "on", "true", "torrent.slower_download_limit", "512"))
+	require.Equal(t, int64(512), e.ch.Now().Torrent.SlowerDownloadLimit)
+}

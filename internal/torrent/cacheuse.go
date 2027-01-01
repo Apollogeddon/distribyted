@@ -101,8 +101,10 @@ func GetCacheUsage(fc *PieceCache, ts map[string]fs.Torrent) CacheUsage {
 }
 
 type pieceGetter interface {
-	Piece(int) *torrent.Piece
+	Piece(int) torrent.Piece
 }
+
+var _ pieceGetter = TorrentWrapper{}
 
 // EvictFromCache removes t's pieces from fc, and has the client forget them, so they're
 // downloaded again when next read. It returns how many it removed.

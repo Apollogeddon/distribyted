@@ -6,10 +6,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/rs/zerolog/log"
 	"gopkg.in/yaml.v3"
 )
 
@@ -69,7 +71,7 @@ var changeable = map[string]setting{
 	"log.max_age":                     {},
 }
 
-// maxNumber is more than any of them needs, and little enough to be counted in bytes.
+// maxNumber is more than any of them needs, a terabyte a second for a speed limit, and little enough to be counted in bytes.
 const maxNumber = 1 << 30
 
 // ErrFixed is for a setting that only the configuration file can change.
@@ -82,6 +84,8 @@ type settings struct {
 	saved map[string]string // by key
 	fixed map[string]bool   // those the file sets
 	view  bool
+	// unread is why some of what was saved can't be read.
+	unread error
 }
 
 // Of is a handler for a configuration that came from no file, so nothing of it can be changed.
@@ -90,6 +94,8 @@ func Of(conf *Root) *Handler {
 }
 
 // readSettings finds what the file sets, and what was set on the page, unless the file says that nothing may be there.
+//
+//nolint:nilerr // what can't be read of the page's is left out, and told of by keepWhatFits
 func readSettings(file []byte, conf *Root) (settings, error) {
 	s := settings{
 		path: filepath.Join(conf.Torrent.MetadataFolder, savedName), file: file,
@@ -114,22 +120,53 @@ func readSettings(file []byte, conf *Root) (settings, error) {
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return s, nil
 	}
-	if err != nil {
-		return s, fmt.Errorf("error reading what was set on the Setup page: %w", err)
+	var saved map[string]yaml.Node
+	if err == nil {
+		err = yaml.Unmarshal(b, &saved)
 	}
-	var saved map[string]map[string]string
-	if err := yaml.Unmarshal(b, &saved); err != nil {
-		// build turns it down, and says so, as it does a value that makes no sense
-		s.saved = map[string]string{savedName: "unreadable"}
-		return s, nil //nolint:nilerr // as above
-	}
+	s.unread = err
 	s.saved = map[string]string{}
-	for group, in := range saved {
+	for group, node := range saved {
+		var in map[string]string
+		if err := node.Decode(&in); err != nil {
+			s.unread = errors.Join(s.unread, fmt.Errorf("%s: %w", group, err))
+		}
 		for name, value := range in {
 			s.saved[group+"."+name] = value
 		}
 	}
 	return s, nil
+}
+
+// keepWhatFits leaves out the saved settings that can't be used, such as those of a later version, and says why. One
+// that no longer fits mustn't cost the others.
+func (s *settings) keepWhatFits() error {
+	errs := []error{s.unread}
+	for _, key := range slices.Sorted(maps.Keys(s.saved)) {
+		one := *s
+		one.saved = map[string]string{key: s.saved[key]}
+		conf, err := one.build()
+		if err == nil {
+			err = validateNumbers(conf)
+		}
+		if err != nil {
+			errs = append(errs, err)
+			delete(s.saved, key)
+		}
+	}
+	s.unread = nil
+	return errors.Join(errs...)
+}
+
+// setAside copies the saved settings, as the next change writes over what couldn't be used of them.
+func (s *settings) setAside() {
+	b, err := os.ReadFile(s.path)
+	if err == nil {
+		err = WriteWhole(s.path+".old", b)
+	}
+	if err != nil {
+		log.Warn().Err(err).Str("path", s.path).Msg("can't copy what was set on the Setup page")
+	}
 }
 
 // build reads the file with the saved settings that it doesn't set put in it. They're put in as YAML, rather than
@@ -166,7 +203,12 @@ func (s settings) build() (*Root, error) {
 	if err := root.Decode(conf); err != nil {
 		return nil, err
 	}
-	return AddDefaults(conf), nil
+	conf = AddDefaults(conf)
+	if t := conf.Torrent; t.DisableTCP && t.DisableUTP {
+		// the page can't turn off the only one the file leaves
+		t.DisableTCP, t.DisableUTP = s.fixed["torrent.disable_tcp"], s.fixed["torrent.disable_utp"]
+	}
+	return conf, nil
 }
 
 // groupIn is the mapping of a group of settings, which is added when there's none.
@@ -181,20 +223,27 @@ func groupIn(root *yaml.Node, group string) *yaml.Node {
 			in = &yaml.Node{Kind: yaml.MappingNode}
 			if was.Kind == yaml.AliasNode {
 				in.Content = append(in.Content, was.Alias.Content...)
+			} else {
+				noLogDefaults(group, in)
 			}
 			root.Content[i+1] = in
 		}
 		return in
 	}
 	in := &yaml.Node{Kind: yaml.MappingNode}
+	noLogDefaults(group, in)
+	root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: group}, in)
+	return in
+}
+
+// noLogDefaults is for a log section that wasn't there, or was empty. One has defaults that no section doesn't, and
+// adding one setting mustn't bring the rest.
+func noLogDefaults(group string, in *yaml.Node) {
 	if group == "log" {
-		// a log section has defaults that no section doesn't, and adding one setting mustn't bring the rest
 		for _, name := range []string{"max_size", "max_backups"} {
 			in.Content = append(in.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: name}, &yaml.Node{Kind: yaml.ScalarNode, Value: "0"})
 		}
 	}
-	root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: group}, in)
-	return in
 }
 
 func (c setting) check(value string) error {
@@ -327,13 +376,22 @@ func (s settings) save() error {
 	return nil
 }
 
-// WriteWhole writes a file all at once or not at all, as half of one would lose the rest.
+// WriteWhole writes a file all at once or not at all, as half of one would lose the rest. It's on the disk before it
+// takes the other's place: after a power cut there could be an empty one otherwise.
 func WriteWhole(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
 	part := path + ".part"
-	if err := os.WriteFile(part, b, 0o600); err != nil {
+	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
 	return os.Rename(part, path)

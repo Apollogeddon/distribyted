@@ -48,30 +48,33 @@ func (s *Service) Files(hash string) ([]TorrentFile, error) {
 // ListFiles has the torrent's folder list the files with those numbers, or leave them out, in
 // every route it's in. The other files stay as they are.
 func (s *Service) ListFiles(hash string, numbers []int, listed bool) error {
-	if err := s.listFiles(hash, numbers, listed); err != nil {
+	changed, err := s.listFiles(hash, numbers, listed)
+	if err != nil {
 		return err
 	}
 	s.s.settled(hash)
-	if s.keeper != nil {
+	// an app that sends the same choice again mustn't stop what's being saved
+	if changed && s.keeper != nil {
 		s.keeper.filesChosen(hash)
 	}
 	return nil
 }
 
-func (s *Service) listFiles(hash string, numbers []int, listed bool) error {
+func (s *Service) listFiles(hash string, numbers []int, listed bool) (changed bool, err error) {
 	s.choosing.Lock()
 	defer s.choosing.Unlock()
 	files, err := s.Files(hash)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(files) == 0 {
-		return ErrNoMetadata
+		return false, ErrNoMetadata
 	}
 	for _, n := range numbers {
 		if n < 0 || n >= len(files) {
-			return ErrNoSuchFile
+			return false, ErrNoSuchFile
 		}
+		changed = changed || files[n].Listed != listed
 		files[n].Listed = listed
 	}
 	var unlisted []string
@@ -86,18 +89,18 @@ func (s *Service) listFiles(hash string, numbers []int, listed bool) error {
 		err = s.db.SaveUnlisted(hash, unlisted)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// removed meanwhile, which forgot what was saved for it before this saved it again
 	if len(s.s.GetRoutesFromHash(hash)) == 0 {
-		return errors.Join(ErrTorrentNotFound, s.db.ForgetUnlisted(hash))
+		return false, errors.Join(ErrTorrentNotFound, s.db.ForgetUnlisted(hash))
 	}
 	for _, f := range s.fss {
 		if tfs, ok := f.(*fs.TorrentFS); ok {
 			tfs.Unlist(hash, unlisted)
 		}
 	}
-	return nil
+	return changed, nil
 }

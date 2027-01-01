@@ -41,6 +41,10 @@ type Speed struct {
 
 type speedRecord struct {
 	Slower bool `json:"slower"`
+	// Hours are the slower hours, and Within whether it was in them, to tell whether they changed, began or ended
+	// while it was off.
+	Hours  string `json:"hours,omitempty"`
+	Within bool   `json:"within,omitempty"`
 }
 
 // NewSpeed has no limits yet. Whether slower speeds are on is kept in the file at path, over restarts.
@@ -57,6 +61,9 @@ func NewSpeed(path string) *Speed {
 		log.Warn().Err(err).Str("path", path).Msg("can't tell whether slower speeds were on")
 	}
 	s.slower = r.Slower
+	if h, err := config.ParseHours(r.Hours); err == nil {
+		s.hours, s.withinHours = h, r.Within
+	}
 	return s
 }
 
@@ -77,7 +84,8 @@ func (s *Speed) Limit(c *torrent.ClientConfig) {
 	c.DownloadRateLimiter, c.UploadRateLimiter = s.down, s.up
 }
 
-// Set takes the limits from the configuration. They apply at once.
+// Set takes the limits from the configuration. They apply at once to what comes next: a connection already waiting its
+// turn under a lower limit, which the client works out beforehand, still waits that long.
 func (s *Speed) Set(t *config.TorrentGlobal) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -89,9 +97,10 @@ func (s *Speed) Set(t *config.TorrentGlobal) {
 		s.hours, s.withinHours = hours, hours.Any() && hours.Has(s.clock())
 		if hours.Any() || was {
 			s.slower = s.withinHours
-			s.keep()
 		}
+		s.keep()
 	}
+	s.lookLocked()
 	s.apply()
 }
 
@@ -112,6 +121,10 @@ func (s *Speed) Run(ctx context.Context) {
 func (s *Speed) look() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.lookLocked()
+}
+
+func (s *Speed) lookLocked() {
 	within := s.hours.Any() && s.hours.Has(s.clock())
 	if within == s.withinHours {
 		return
@@ -182,7 +195,7 @@ func (s *Speed) keep() {
 	if s.path == "" {
 		return
 	}
-	b, err := json.Marshal(speedRecord{Slower: s.slower})
+	b, err := json.Marshal(speedRecord{Slower: s.slower, Hours: s.hours.String(), Within: s.withinHours})
 	if err == nil {
 		err = config.WriteWhole(s.path, b)
 	}

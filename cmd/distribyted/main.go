@@ -372,6 +372,7 @@ func load(configPath string, o overrides) error {
 	if err := ts.KeepPauses(filepath.Join(conf.Torrent.MetadataFolder, "paused.json")); err != nil {
 		log.Warn().Err(err).Msg("can't tell which torrents were paused, so none is")
 	}
+	ts.PauseWith(servers)
 	ts.SetKeepLimits(torrent.KeepLimitsOf(conf.Torrent))
 	if err := ts.KeepCopies(sl.fc, keepOptions(conf, fusePath)); err != nil {
 		return err

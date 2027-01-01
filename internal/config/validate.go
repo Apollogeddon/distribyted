@@ -74,9 +74,6 @@ func SaveFolders(routes []*Route) map[string]string {
 	return out
 }
 
-// maxLimit is the largest speed limit, in KB a second: a terabyte.
-const maxLimit = 1 << 30
-
 // validateNumbers rejects ports, timeouts and sizes out of range, and a torrent.ip that isn't one. 0 means the
 // default for each; a negative timeout would fail every read or add at once, and a negative
 // watcher interval stops the watcher with a panic.
@@ -117,7 +114,7 @@ func validateNumbers(r *Root) error {
 			{"slower_download_limit", t.SlowerDownloadLimit},
 			{"slower_upload_limit", t.SlowerUploadLimit},
 		} {
-			check(l.kb >= 0 && l.kb <= maxLimit, "torrent.%s %d: use KB a second, or 0 for no limit", l.name, l.kb)
+			check(l.kb >= 0 && l.kb <= maxNumber, "torrent.%s %d: use KB a second, or 0 for no limit", l.name, l.kb)
 		}
 		if _, err := ParseHours(t.SlowerHours); err != nil {
 			errs = append(errs, fmt.Errorf("torrent.slower_hours: %w", err))
