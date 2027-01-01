@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/Apollogeddon/distribyted/compare/v1.12.1...v1.13.0) (2027-01-01)
+
+
+### Features
+
+* **http:** Put every page on tiles ([#240](https://github.com/Apollogeddon/distribyted/issues/240)) ([c2dff67](https://github.com/Apollogeddon/distribyted/commit/c2dff67f50624a42ddd063af8194004b49c75e56))
+
 ## [1.12.1](https://github.com/Apollogeddon/distribyted/compare/v1.12.0...v1.12.1) (2027-01-01)
 
 
