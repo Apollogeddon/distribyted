@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.1](https://github.com/Apollogeddon/distribyted/compare/v1.12.0...v1.12.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* Settings, speeds and pauses that didn't last or reach everything ([#238](https://github.com/Apollogeddon/distribyted/issues/238)) ([4a0e49d](https://github.com/Apollogeddon/distribyted/commit/4a0e49d308838380847344199a55e5ab35e182ff))
+
 ## [1.12.0](https://github.com/Apollogeddon/distribyted/compare/v1.11.1...v1.12.0) (2027-01-01)
 
 
