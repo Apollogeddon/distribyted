@@ -30,6 +30,8 @@ const (
 	keepWindowPieces = 128
 	// keepBackOff is how long nothing is asked for after someone watching ran short.
 	keepBackOff = 2 * time.Second
+	// yieldingAfter is how long one that holds back gets nothing before the pages say so.
+	yieldingAfter = 10 * time.Second
 	// keepSaveEvery is how much of the work a crash can lose. Each time adds the whole record to the
 	// database, which only gives the space back later.
 	keepSaveEvery = 30 * time.Second
@@ -93,6 +95,8 @@ type copyRun struct {
 	peersKnown bool  // whether those that send it are saved already
 
 	hungryAt, savedAt, sweptAt, progressAt time.Time
+	wroteAt                                time.Time // when a piece was last written, in this run
+	playing                                bool
 	gaveWay                                bool // nothing is asked for while anything is played (KeepLimits.StreamsFirst)
 }
 
@@ -383,6 +387,7 @@ func (r *copyRun) checkSpace() error {
 }
 
 func (r *copyRun) close() {
+	r.j.yielding.Store(false)
 	for i := range r.asked {
 		r.release(i)
 	}
@@ -443,6 +448,8 @@ func (r *copyRun) fetch(ctx context.Context) error {
 		if err := r.ask(ctx); err != nil {
 			return err
 		}
+		peers := r.t.Stats().ActivePeers
+		r.noteYielding(peers)
 		if time.Since(r.savedAt) > keepSaveEvery {
 			if err := r.sync(); err != nil {
 				return err
@@ -451,7 +458,7 @@ func (r *copyRun) fetch(ctx context.Context) error {
 		if len(r.asked) > 0 {
 			r.k.s.offerPeers(r.t)
 		}
-		if time.Since(r.progressAt) > stallFor(r.t.Stats().ActivePeers) && r.k.othersWait() {
+		if time.Since(r.progressAt) > stallFor(peers) && r.k.othersWait() {
 			return errKeepTurn
 		}
 		select {
@@ -468,6 +475,20 @@ func (r *copyRun) fetch(ctx context.Context) error {
 
 // holdsBack reports whether nothing is asked for, as someone watching ran short or comes first.
 func (r *copyRun) holdsBack() bool { return r.gaveWay || time.Since(r.hungryAt) < keepBackOff }
+
+// noteYielding has the pages say that it waits for someone watching. It holds back for seconds at a
+// time, so they say so from when it has got nothing for a while until it gets a piece, or play ends.
+// One that may ask but has nobody to get it from waits for that instead.
+func (r *copyRun) noteYielding(peers int) {
+	switch {
+	case !r.playing || time.Since(r.wroteAt) < yieldingAfter:
+		r.j.yielding.Store(false)
+	case r.holdsBack():
+		r.j.yielding.Store(true)
+	case peers == 0:
+		r.j.yielding.Store(false)
+	}
+}
 
 func stallFor(peers int) time.Duration {
 	if peers == 0 {
@@ -549,6 +570,7 @@ func (r *copyRun) ask(ctx context.Context) error {
 	if playing {
 		pieces = 1
 	}
+	r.playing = playing
 	r.gaveWay = playing && r.k.limits().StreamsFirst
 	if r.holdsBack() {
 		pieces = 0
@@ -649,6 +671,7 @@ func (r *copyRun) write(i int) (bool, error) {
 	}
 	r.unsynced = append(r.unsynced, i)
 	r.progressAt = time.Now()
+	r.wroteAt = r.progressAt
 	r.d.setHas(i, true)
 	r.k.cache.keepPiece(copyPiece{r.d, i})
 	if !r.pt.PieceState(i).Complete {

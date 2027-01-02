@@ -749,6 +749,8 @@ a.figure:hover .figure-label { color: var(--accent-text); text-decoration: under
 .save-name { min-width: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .save-label { display: inline-flex; align-items: baseline; gap: 0.4rem; color: var(--text-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .save-label svg { flex: none; align-self: center; width: 1rem; height: 1rem; }
+.save-note { margin: -0.25rem 0 0.75rem; }
+.save-why { margin-top: 0.5rem; }
 .save-ok { color: var(--ok); }
 .save-error { color: var(--warn); font-weight: 550; }
 .save .meter { flex-basis: 100%; margin-top: 0.4rem; }

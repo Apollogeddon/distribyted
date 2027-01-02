@@ -74,6 +74,9 @@ templ saves(st dashboardStats) {
 				<span class="section-meta">and { fmt.Sprint(st.MoreSaves) } more</span>
 			}
 		</div>
+		if st.Yielding {
+			<p class="figure-note save-note">{ yieldingNote }</p>
+		}
 		<ul class="rows row-pairs">
 			for _, s := range st.Saves {
 				<li class="save" id={ s.ID }>

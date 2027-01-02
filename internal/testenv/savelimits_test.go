@@ -134,9 +134,11 @@ func TestSaveStream_StreamsComeFirst(t *testing.T) {
 			}
 			require.Zero(t, got)
 			require.Less(t, e.info(saved).Progress, 1.0)
+			require.True(t, e.app.Service.Keeps()[saved].Yielding, "it doesn't say that it waits")
 			// and it goes on once they've stopped
 			require.NoError(t, f.Close())
 			e.waitState(saved, "uploading")
+			require.False(t, e.app.Service.Keeps()[saved].Yielding)
 			e.requireFile("Low Tide/E01.mkv", other)
 		})
 	}
