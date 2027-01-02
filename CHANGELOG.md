@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.0](https://github.com/Apollogeddon/distribyted/compare/v1.16.0...v1.17.0) (2027-01-02)
+
+
+### Features
+
+* Open split archives, and get the next track, photo or chapter ready ([#250](https://github.com/Apollogeddon/distribyted/issues/250)) ([11a0e2d](https://github.com/Apollogeddon/distribyted/commit/11a0e2df8a11e95d35324c5530d5bd51982c06db))
+
 ## [1.16.0](https://github.com/Apollogeddon/distribyted/compare/v1.15.0...v1.16.0) (2027-01-02)
 
 
