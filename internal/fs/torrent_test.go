@@ -1326,12 +1326,74 @@ func TestTorrentFileHandle_ProbeReadahead(t *testing.T) {
 	read(14<<20, 3<<20)
 	require.Zero(t, fake.readaheadSet, "7 MiB in order is still a probe")
 	read(17<<20, 1<<20)
-	require.Equal(t, int64(16<<20), fake.readaheadSet)
-	require.Equal(t, int64(16<<20), h.currentReadahead())
+	require.Equal(t, f.playAhead(), fake.readaheadSet)
+	require.Equal(t, f.playAhead(), h.currentReadahead())
 
 	fake.readaheadSet = 0
 	read(18<<20, 4<<20)
 	require.Zero(t, fake.readaheadSet, "widened once")
+
+	read(500<<20, 1<<20)
+	require.Equal(t, int64(16<<20), fake.readaheadSet, "the usual readahead after a jump")
+	require.Equal(t, int64(16<<20), h.currentReadahead())
+}
+
+func TestPlayAhead(t *testing.T) {
+	t.Cleanup(func() { SetPlayAheadCache(0) })
+	at := func(size, readahead int64) int64 { return (&torrentFile{len: size, readahead: readahead}).playAhead() }
+	require.Equal(t, int64(32<<20), at(300<<20, 4<<20), "a short episode")
+	require.Equal(t, int64(100<<20), at(2000<<20, 4<<20), "a part of a film")
+	require.Equal(t, int64(256<<20), at(60<<30, 16<<20), "no more than so much")
+	SetPlayAheadCache(512 << 20)
+	require.Equal(t, int64(64<<20), at(60<<30, 16<<20), "what a small cache has room for")
+	require.Equal(t, int64(4<<20), func() int64 { SetPlayAheadCache(8 << 20); return at(60<<30, 4<<20) }(), "never under the usual")
+}
+
+// aimedReader records where a client's reader would be downloading ahead of.
+type aimedReader struct {
+	fakeTorrentReader
+	seeks []int64
+	reads []error // the context's error at each read
+}
+
+func (r *aimedReader) Seek(off int64, _ int) (int64, error) {
+	r.seeks = append(r.seeks, off)
+	return off, nil
+}
+
+func (r *aimedReader) ReadContext(ctx context.Context, p []byte) (int, error) {
+	r.reads = append(r.reads, ctx.Err())
+	return len(p), nil
+}
+
+// Reads from disk keep the client downloading ahead of them, without ever waiting on it.
+func TestReadAtWrapper_LocalReadsKeepDownloadingAhead(t *testing.T) {
+	r := &aimedReader{}
+	rw := newReadAtWrapper(r, time.Second, &readStats{}, zerolog.Nop()).(*readAtWrapper)
+	rw.local = fakeLocal(func(p []byte, _ int64) (int, bool, error) { return len(p), true, nil })
+	var ahead int64
+	rw.ahead = func() int64 { return ahead }
+	read := func(from, to int64) {
+		for off := from; off < to; off += 128 << 10 {
+			_, err := rw.ReadAt(make([]byte, 128<<10), off)
+			require.NoError(t, err)
+		}
+	}
+
+	read(0, 8<<20)
+	require.Empty(t, r.seeks, "nothing is wanted ahead")
+
+	ahead = 4 << 20
+	read(8<<20, 16<<20)
+	require.Len(t, r.seeks, 5, "once in every step, not every read")
+	require.Equal(t, int64(16<<20)-1, r.seeks[4], "up to where the reads are")
+	for _, err := range r.reads {
+		require.ErrorIs(t, err, context.Canceled, "it mustn't wait")
+	}
+
+	ahead = 64 << 20
+	read(16<<20+128<<10, 16<<20+256<<10)
+	require.Len(t, r.seeks, 6, "a longer window is passed on at once")
 }
 
 // Without probe readahead, a handle has the file's readahead from its first read.

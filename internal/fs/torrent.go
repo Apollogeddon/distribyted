@@ -435,6 +435,11 @@ type readAtWrapper struct {
 	// Handing a read to another goroutine, which only a read that waits on the network needs,
 	// costs a FUSE thread about 90 µs, and halved FUSE throughput. nil in tests.
 	local localReading
+	// ahead is how far past a read the client should download now; nil keeps what local reads
+	// from moving it, as in tests.
+	ahead func() int64
+	// aimed is where keepAhead last had the client download from, under sem.
+	aimed aim
 
 	// sem guards r and buf: whoever holds it exclusively owns the read
 	// head. A channel instead of a sync.Mutex because acquisition needs to
@@ -511,17 +516,19 @@ func (rw *readAtWrapper) doRead(p []byte, off int64, seek bool, min int) (int, e
 	}
 
 	if seek {
-		if _, err := rw.r.Seek(off, io.SeekStart); err != nil {
-			<-rw.sem
-			rw.log.Error().Err(err).Int64("off", off).Msg("Seek failed")
-			return 0, err
-		}
+		// before the seek, which has the client stop downloading ahead until a read waits on it
 		if rw.local != nil {
 			if n, ok, err := rw.readLocal(p, off); ok {
 				return n, err
 			}
 		}
+		if _, err := rw.r.Seek(off, io.SeekStart); err != nil {
+			<-rw.sem
+			rw.log.Error().Err(err).Int64("off", off).Msg("Seek failed")
+			return 0, err
+		}
 	}
+	rw.aimed = aim{}
 
 	if cap(rw.buf) < len(p) {
 		rw.buf = make([]byte, len(p))
@@ -624,10 +631,46 @@ func (rw *readAtWrapper) readLocal(p []byte, off int64) (int, bool, error) {
 		libraryReadEnded(rw.hash)
 	}
 	if ok {
+		rw.keepAhead(off + int64(n))
 		<-rw.sem
 		rw.logSlow(off, len(p), time.Since(start), true)
 	}
 	return n, ok, err
+}
+
+// aimStep is how far local reads go on before the client is told where they've got to. It's no
+// longer than the smallest readahead's half, so the window never runs out in between.
+const aimStep = minReadahead / 2
+
+// aim is a window the client was given: ahead bytes, for reads in the step-th aimStep of the file.
+type aim struct{ step, ahead int64 }
+
+// gone is a context that's over, so a read with it returns what's there and never waits.
+var gone = func() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}()
+
+// keepAhead has the client go on downloading ahead of pos, where reads that never reach it have
+// got to. It only downloads ahead of its own reads, and stops at a seek, so a file played from
+// what's on disk had nothing more asked for until a read ran out of data. The client reads the
+// byte before pos, which is on disk, as that's what moves its window.
+func (rw *readAtWrapper) keepAhead(pos int64) {
+	if rw.ahead == nil || pos <= 0 {
+		return
+	}
+	to := aim{pos / aimStep, rw.ahead()}
+	if to.ahead <= 0 || to == rw.aimed {
+		return
+	}
+	rw.aimed = to
+	if _, err := rw.r.Seek(pos-1, io.SeekStart); err != nil {
+		return
+	}
+	var b [1]byte
+	_, _ = rw.r.ReadContext(gone, b[:])
+	rw.r.SetContext(context.Background())
 }
 
 // slowRead is how long a read may take before it's logged: well under a player's buffer, but
@@ -842,6 +885,8 @@ type torrentFileHandle struct {
 	// probing is set while the handle's readahead is held back, until its reads go on in
 	// order far enough to be played (probeReadahead)
 	probing atomic.Bool
+	// playing is set while its reads go on in order, so its readahead is playAhead
+	playing atomic.Bool
 	mu      sync.Mutex
 	closed  bool
 	pos     int64 // where the next Read starts
@@ -969,29 +1014,61 @@ const widenAfter = 8 << 20
 // SetProbeReadahead turns probeReadahead on or off for handles opened after.
 func SetProbeReadahead(on bool) { probeReadahead.Store(on) }
 
+// A file that's being played, having been read in order for widenAfter, is downloaded further
+// ahead: a fraction of it, so a few minutes of a film or an episode. Peers send in bursts and come
+// and go, and one piece ahead, a few seconds of an episode with small pieces, ran out in between.
+const (
+	playAheadPart = 20 // one part in so many
+	minPlayAhead  = 32 << 20
+	maxPlayAhead  = 256 << 20
+	// cachePart is how much of the cache one file's play ahead can take, one part in so many, so
+	// what was downloaded isn't evicted before it's played.
+	cachePart = 8
+)
+
+var playAheadLimit atomic.Int64
+
+// SetPlayAheadCache has play download no further ahead than a cache of size bytes has room for;
+// 0 is a cache without a limit.
+func SetPlayAheadCache(size int64) { playAheadLimit.Store(max(size, 0) / cachePart) }
+
+// playAhead is how far ahead of play the file is downloaded.
+func (d *torrentFile) playAhead() int64 {
+	ahead := min(max(d.len/playAheadPart, minPlayAhead), maxPlayAhead)
+	if limit := playAheadLimit.Load(); limit > 0 {
+		ahead = min(ahead, limit)
+	}
+	return max(ahead, d.readaheadLen())
+}
+
 // currentReadahead is the handle's readahead now: none past the piece being read while it's
-// probing, and the file's readahead otherwise.
+// probing, further ahead once it's playing, and the file's readahead otherwise.
 func (h *torrentFileHandle) currentReadahead() int64 {
-	if h.probing.Load() {
+	switch {
+	case h.playing.Load():
+		return h.playAhead()
+	case h.probing.Load():
 		return 0
 	}
 	return h.readaheadLen()
 }
 
-// widenIfPlaying gives the handle its whole readahead once its reads have gone on in order
-// for widenAfter.
+// widenIfPlaying gives the handle its readahead for play once its reads have gone on in order
+// for widenAfter, and the usual one again once they jump, when what's wanted next isn't known.
 func (h *torrentFileHandle) widenIfPlaying(a *handleActivity) {
-	if !h.probing.Load() || a.sequential() < widenAfter {
+	playing := a.sequential() >= widenAfter
+	if h.playing.Load() == playing {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.probing.CompareAndSwap(true, false) {
+	if !h.playing.CompareAndSwap(!playing, playing) {
 		return
 	}
+	h.probing.Store(false)
 	// an abandoned reader's client reader belongs to the read it gave up on
 	if h.ahead != nil && h.reader != nil && !h.reader.abandoned() {
-		h.ahead.SetReadahead(h.readaheadLen())
+		h.ahead.SetReadahead(h.currentReadahead())
 	}
 }
 
@@ -1038,6 +1115,7 @@ func (h *torrentFileHandle) load() reader {
 			rw.hash = h.hash
 			if h.pieces != nil {
 				rw.local = h.pieces.newLocalReader()
+				rw.ahead = h.currentReadahead
 			}
 		}
 	}

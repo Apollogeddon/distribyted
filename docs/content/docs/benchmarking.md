@@ -158,6 +158,21 @@ read asked for the next piece only once it was within 4 MiB of it, so with 16 Mi
 player waited at each boundary for a whole piece. The benchmark fixtures' pieces are
 smaller than 4 MiB, so they still read with 4 MiB and don't measure this.
 
+### Accepted: further ahead while playing (2027-01)
+
+Two changes, measured by playing 56 MiB at 1.5 MiB/s from a peer that sends 6 MiB/s for six
+seconds, then nothing for six:
+
+| | Stood still |
+|---|---|
+| Before | 27.3 s |
+| Reads from disk no longer stop the download ahead | 16.1 s |
+| And a longer readahead once a file is played | 4.1 s, all in the first pause |
+
+A read served from disk used to seek the client's reader, which drops its readahead until a read
+waits on it, so nothing was asked for until play had run out. Time to first byte, sequential speed
+and what a library scan downloads (`BenchmarkProbeReadahead`) are unchanged.
+
 ### Accepted, off by default: probe readahead (`probe_readahead`, 2026-11)
 
 A library app or `ffprobe` reads a file's header, its end and a few frames through it; each

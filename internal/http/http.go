@@ -87,6 +87,7 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 	qbitAuth := qbitAuthMiddleware(ac, st)
 
 	r.GET("/login", loginPageHandler)
+	r.HEAD("/login", loginPageHandler) // what a monitor asks for, sent here from /
 	r.POST("/login", loginSubmitHandler(ac, st, ll))
 	r.POST("/logout", logoutHandler(st))
 

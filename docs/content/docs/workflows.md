@@ -116,7 +116,7 @@ sequenceDiagram
 2.  **Piece Mapping**: The VFS identifies exactly which BitTorrent pieces contain that data range.
 3.  **Swarm Request**: The Torrent Engine requests those pieces with the highest priority from connected peers.
 4.  **Streaming**: As data arrives, it is passed back through the VFS to the requesting application.
-5.  **Readahead**: Each reader asks for one piece's length past where it reads, from 4 MiB to 64 MiB, so the next piece is on its way before a player reaches it.
+5.  **Readahead**: Each reader asks for one piece's length past where it reads, from 4 MiB to 64 MiB, so the next piece is on its way before a player reaches it. Once a file has been read in order for 8 MiB, as a player does, it asks for more: a twentieth of the file, from 32 MiB to 256 MiB, and never more than an eighth of the piece cache. That carries play through pauses in what peers send. A jump goes back to one piece until reads go on in order again.
 6.  **Preparing**: A file just linked into a library has its first 32 MiB and last 8 MiB downloaded with nothing reading it, and **Files** in the Library can do the same, or download a whole file, on demand.
 
 ---

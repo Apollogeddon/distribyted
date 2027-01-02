@@ -159,6 +159,18 @@ func TestLoginPage_Get(t *testing.T) {
 	require.Contains(t, w.Body.String(), `name="password"`)
 }
 
+// What watches / with HEAD is sent on to the login page.
+func TestLoginPage_Head(t *testing.T) {
+	r, err := NewHandler(nil, dtorrent.NewStats(), nil, nil, nil, nil, "", authedConf(), "", nil)
+	require.NoError(t, err)
+
+	req, _ := http.NewRequest(http.MethodHead, "/login", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+}
+
 func TestLogin_Success(t *testing.T) {
 	r, err := NewHandler(nil, dtorrent.NewStats(), nil, nil, nil, nil, "", authedConf(), "", nil)
 	require.NoError(t, err)

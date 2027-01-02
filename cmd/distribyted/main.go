@@ -456,6 +456,7 @@ func load(configPath string, o overrides) error {
 
 	log.Info().Msg(fmt.Sprintf("setting cache size to %d MB", conf.Torrent.GlobalCacheSize))
 	sl.fc.SetCapacity(conf.Torrent.GlobalCacheSize * 1024 * 1024)
+	fs.SetPlayAheadCache(conf.Torrent.GlobalCacheSize * 1024 * 1024)
 	fs.SetExtractLimit(max(conf.Torrent.ArchiveExtractLimit, 0) * 1024 * 1024)
 	fs.SetProbeReadahead(conf.Torrent.ProbeReadahead)
 	cacheSize := conf.Torrent.GlobalCacheSize
@@ -468,6 +469,7 @@ func load(configPath string, o overrides) error {
 		if t.GlobalCacheSize != cacheSize {
 			cacheSize = t.GlobalCacheSize
 			sl.fc.SetCapacity(cacheSize * 1024 * 1024)
+			fs.SetPlayAheadCache(cacheSize * 1024 * 1024)
 		}
 		fs.SetExtractLimit(max(t.ArchiveExtractLimit, 0) * 1024 * 1024)
 		fs.SetProbeReadahead(t.ProbeReadahead)
