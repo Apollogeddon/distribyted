@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	atorrent "github.com/anacrolix/torrent"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/time/rate"
 
 	dfs "github.com/Apollogeddon/distribyted/internal/fs"
 	dtorrent "github.com/Apollogeddon/distribyted/internal/torrent"
@@ -169,4 +171,38 @@ func TestSaveRoute_KeepsToTheSpeedLimits(t *testing.T) {
 	require.Greater(t, took, time.Duration(float64(size-(2<<20))/limit*float64(time.Second)))
 	require.Less(t, took, 30*time.Second, "the usual limit isn't in force")
 	e.requireFile("done/Signal Hill/film.mkv", film)
+}
+
+// Two are saved at once. One has large pieces that come slowly, and the other mustn't wait for them.
+func TestSaveRoute_ASlowOneDoesNotHoldUpOthers(t *testing.T) {
+	e := newKeepEnv(t)
+	e.cache = 2 << 30 // or less would be asked for at once
+	e.start()
+	slow, err := NewSeeder(func(c *atorrent.ClientConfig) { c.UploadRateLimiter = rate.NewLimiter(1<<20, 1<<20) })
+	require.NoError(t, err)
+	t.Cleanup(slow.Stop)
+	mi, err := slow.AddPack("Low Tide", []PackFile{{Path: []string{"E01.mkv"}, Content: randomContent(231, 80<<20)}}, 16<<20)
+	require.NoError(t, err)
+	require.NoError(t, e.app.Service.AddTorrentMetaInfo(keepRoute, &mi))
+	first := mi.HashInfoBytes().HexString()
+	quick := e.seeder
+	e.seeder = slow
+	e.connect(first)
+	e.seeder = quick
+	content := randomContent(232, 16<<20)
+	second := e.add("Signal Hill", []PackFile{{Path: []string{"E01.mkv"}, Content: content}})
+
+	e.setLocation(first, e.folder)
+	require.Eventually(t, func() bool {
+		tm, ok := e.app.Service.Torrent(first)
+		if !ok {
+			return false
+		}
+		st := tm.Stats()
+		return st.BytesReadData.Int64() > 1<<20
+	}, 20*time.Second, 20*time.Millisecond, "the slow one never starts")
+	e.setLocation(second, e.folder)
+	e.waitState(second, "uploading")
+	e.requireFile("Signal Hill/E01.mkv", content)
+	require.Less(t, e.info(first).Progress, 1.0, "the slow one has to be going on for this to show anything")
 }
