@@ -29,7 +29,8 @@ type Seeder struct {
 	content *contentStorage
 }
 
-func NewSeeder() (*Seeder, error) {
+// NewSeeder starts a seeder, with any changes to its client's settings.
+func NewSeeder(opts ...func(*torrent.ClientConfig)) (*Seeder, error) {
 	tmpDir, err := os.MkdirTemp("", "seeder")
 	if err != nil {
 		return nil, err
@@ -55,6 +56,9 @@ func NewSeeder() (*Seeder, error) {
 	cfg.HeaderObfuscationPolicy.Preferred = false
 	cfg.HeaderObfuscationPolicy.RequirePreferred = true
 
+	for _, opt := range opts {
+		opt(cfg)
+	}
 	client, err := torrent.NewClient(cfg)
 	if err != nil {
 		_ = os.RemoveAll(tmpDir)
