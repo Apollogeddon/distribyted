@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.1](https://github.com/Apollogeddon/distribyted/compare/v1.17.0...v1.17.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* Keep downloading ahead of what's playing ([#253](https://github.com/Apollogeddon/distribyted/issues/253)) ([b9cdee5](https://github.com/Apollogeddon/distribyted/commit/b9cdee5289a29e8bb41396659909a452edbb6c21))
+
 ## [1.17.0](https://github.com/Apollogeddon/distribyted/compare/v1.16.0...v1.17.0) (2027-01-02)
 
 
