@@ -40,7 +40,7 @@ func serversView(p serversPage) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = sectionHeader("System", "servers", countOf(len(p.Servers), "folder")+", from the configuration file").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = sectionHeader("Library", "servers", countOf(len(p.Servers), "folder")+", from the configuration file").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -409,11 +409,11 @@ func logsView(p logsPage) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = sectionHeader("System", "logs", "Newest first").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = pageHeader("Activity", "Newest first").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<form class=\"filters\" role=\"search\" hx-get=\"/logs/list\" hx-include=\"#logs-level\" hx-target=\"#logs\" hx-swap=\"outerHTML\" hx-trigger=\"input delay:300ms, submit\" hx-sync=\"this:replace\"><input type=\"hidden\" name=\"push\" value=\"1\"> <label class=\"sr-only\" for=\"logs-q\">Search the log</label> <input type=\"search\" id=\"logs-q\" name=\"q\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<form class=\"filters\" role=\"search\" hx-get=\"/logs/list\" hx-include=\"#logs-level\" hx-target=\"#logs\" hx-swap=\"outerHTML\" hx-trigger=\"input delay:300ms, submit\" hx-sync=\"this:replace\"><input type=\"hidden\" name=\"push\" value=\"1\"> <label class=\"sr-only\" for=\"logs-q\">Search activity</label> <input type=\"search\" id=\"logs-q\" name=\"q\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -426,7 +426,7 @@ func logsView(p logsPage) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "\" class=\"input\" placeholder=\"Search the log\" autocomplete=\"off\" spellcheck=\"false\"></form>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "\" class=\"input\" placeholder=\"Search activity\" autocomplete=\"off\" spellcheck=\"false\"></form>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -436,7 +436,7 @@ func logsView(p logsPage) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = page("Log", "logs").Render(templ.WithChildren(ctx, templ_7745c5c3_Var22), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = page("Activity", "logs").Render(templ.WithChildren(ctx, templ_7745c5c3_Var22), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

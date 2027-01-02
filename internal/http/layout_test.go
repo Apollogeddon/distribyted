@@ -2,6 +2,7 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Apollogeddon/distribyted/internal/config"
 	dtorrent "github.com/Apollogeddon/distribyted/internal/torrent"
 )
 
@@ -27,7 +29,7 @@ func TestPhoneTabs(t *testing.T) {
 			require.Equal(t, 1, strings.Count(tabs, `aria-current="page"`), active.Label)
 
 			b.Reset()
-			require.NoError(t, subnav(active.Key).Render(t.Context(), &b))
+			require.NoError(t, subnav(active.Key).Render(context.WithValue(t.Context(), sharesFolders{}, true), &b))
 			if len(item.Pages) == 1 {
 				require.Empty(t, b.String())
 				continue
@@ -88,5 +90,19 @@ func TestNotFound(t *testing.T) {
 	require.Equal(t, plain, ask(http.MethodPost, "/nope", true).Body.String())
 	for _, p := range []string{"/api/nope", "/api/v2/nope", "/debug/nope"} {
 		require.Equal(t, plain, ask(http.MethodGet, p, true).Body.String(), p)
+	}
+}
+
+// Nobody has to look at a page for shared folders who shares none.
+func TestSharedIsThereOnceAFolderIs(t *testing.T) {
+	srv := dtorrent.NewServer(nil, nil, &config.Server{Name: "holiday", Path: "/srv/holiday"})
+	for _, tc := range []struct {
+		servers []*dtorrent.Server
+		page    string
+		want    bool
+	}{{nil, "/routes", false}, {nil, "/servers", true}, {[]*dtorrent.Server{srv}, "/routes", true}} {
+		r, err := NewHandler(nil, dtorrent.NewStats(), nil, nil, tc.servers, nil, "", routesConf("films"), "", nil)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, strings.Contains(get(r, tc.page).Body.String(), `href="/servers"`), "%d folders, %s", len(tc.servers), tc.page)
 	}
 }

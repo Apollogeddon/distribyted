@@ -118,7 +118,7 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 		pg.GET("/threadcreate", gin.WrapH(pprof.Handler("threadcreate")))
 	}
 
-	pages := r.Group("", browserAuth)
+	pages := r.Group("", browserAuth, withShares(len(tss) > 0))
 	{
 		dash := &dashboard{conf: conf, fc: fc, ss: ss, svc: s, cfs: lfs, fusePath: fusePath, opts: o, started: time.Now()}
 		pages.Any("/", dashboardHandler(dash))

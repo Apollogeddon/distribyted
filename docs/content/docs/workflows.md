@@ -58,7 +58,7 @@ sequenceDiagram
     Note over Browser, HTTP: Browser flow
     Browser->>HTTP: GET /routes (no session cookie)
     HTTP-->>Browser: 302 Redirect to /login?next=/routes
-    Browser->>HTTP: POST /login (username, password, next)
+    Browser->>HTTP: POST /login (password, next)
     HTTP->>HTTP: Validate credentials (constant-time)
     HTTP-->>Browser: 302 Redirect to /routes + Set-Cookie: SID
     Browser->>HTTP: GET /routes (with SID cookie)

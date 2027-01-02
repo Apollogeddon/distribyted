@@ -4,7 +4,7 @@ import "fmt"
 
 templ serversView(p serversPage) {
 	@page("Shared folders", "servers") {
-		@sectionHeader("System", "servers", countOf(len(p.Servers), "folder")+", from the configuration file")
+		@sectionHeader("Library", "servers", countOf(len(p.Servers), "folder")+", from the configuration file")
 		@serversList(p)
 	}
 }
@@ -55,12 +55,12 @@ templ serversList(p serversPage) {
 }
 
 templ logsView(p logsPage) {
-	@page("Log", "logs") {
-		@sectionHeader("System", "logs", "Newest first")
+	@page("Activity", "logs") {
+		@pageHeader("Activity", "Newest first")
 		<form class="filters" role="search" hx-get="/logs/list" hx-include="#logs-level" hx-target="#logs" hx-swap="outerHTML" hx-trigger="input delay:300ms, submit" hx-sync="this:replace">
 			<input type="hidden" name="push" value="1"/>
-			<label class="sr-only" for="logs-q">Search the log</label>
-			<input type="search" id="logs-q" name="q" value={ p.Query } class="input" placeholder="Search the log" autocomplete="off" spellcheck="false"/>
+			<label class="sr-only" for="logs-q">Search activity</label>
+			<input type="search" id="logs-q" name="q" value={ p.Query } class="input" placeholder="Search activity" autocomplete="off" spellcheck="false"/>
 		</form>
 		@logsList(p)
 	}

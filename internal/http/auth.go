@@ -16,7 +16,7 @@ import (
 
 const (
 	sessionCookieName = "SID"
-	sessionTTL        = time.Hour
+	sessionTTL        = 24 * time.Hour
 )
 
 // authConfig holds the credentials the HTTP server checks logins against.
@@ -216,6 +216,7 @@ func loginPageHandler(c *gin.Context) {
 	render(c, http.StatusOK, loginPage(safeNext(c.Query("next")), c.Query("error") == "1", c.Query("error") == "2"))
 }
 
+// loginSubmitHandler takes the password alone, as there is one user. The APIs still need the username.
 func loginSubmitHandler(ac authConfig, st *sessionStore, ll *auth.Limiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		next := safeNext(c.PostForm("next"))
@@ -226,7 +227,7 @@ func loginSubmitHandler(ac authConfig, st *sessionStore, ll *auth.Limiter) gin.H
 			return
 		}
 
-		if ac.disabled || auth.CredentialsMatch(c.PostForm("username"), c.PostForm("password"), ac.user, ac.pass) {
+		if ac.disabled || auth.CredentialsMatch(ac.user, c.PostForm("password"), ac.user, ac.pass) {
 			if !ac.disabled {
 				ll.Succeeded(addr)
 				sid, err := st.create()
