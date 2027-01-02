@@ -27,7 +27,7 @@ templ torrentDetailView(p torrentPage) {
 
 // torrentDetailBody is the part of a torrent's page that refreshes.
 templ torrentDetailBody(p torrentPage) {
-	<div id="torrent-body" class="sections" hx-get={ p.BodyURL } hx-trigger="every 5s [document.visibilityState === 'visible' && !document.querySelector('dialog[open]')], torrent-changed from:body, cache-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
+	<div id="torrent-body" class="sections" hx-get={ p.BodyURL } data-poll="undisturbed" hx-trigger="every 5s, torrent-changed from:body, cache-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
 		if p.Missing {
 			@emptyState("folders") {
 				This torrent isn't in this route any more. <a href="/routes">Go to your library</a>

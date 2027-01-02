@@ -5,7 +5,8 @@ import "slices"
 // The page shell every signed-in page shares, and the small pieces most pages use. Pages
 // are typed Go components, compiled with templ (go generate) into view_*_templ.go.
 
-const htmxConfig = `{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}`
+// htmxConfig has htmx run no text as code and add no styles of its own, which the pages' policy refuses (headers.go).
+const htmxConfig = `{"allowEval":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}`
 
 // navItem is a place in the sidebar and the tabs. One with several pages opens the first, and
 // each of them shows the others (subnav).
@@ -268,7 +269,7 @@ templ loginPage(next string, failed, tooMany bool) {
 
 // healthBanner is what's going wrong with streaming now, on every page; empty when nothing is.
 templ healthBanner(items []bannerItem) {
-	<div id="health-banner" class="banner-stack" role="status" hx-get="/banner" hx-trigger="load, every 10s [document.visibilityState === 'visible']" hx-swap="morph:outerHTML" hx-ext="morph">
+	<div id="health-banner" class="banner-stack" role="status" hx-get="/banner" data-poll="visible" hx-trigger="load, every 10s" hx-swap="morph:outerHTML" hx-ext="morph">
 		for _, it := range items {
 			<div class={ "alert", "alert-" + it.Level }>
 				@icon("triangle-alert")

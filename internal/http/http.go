@@ -74,6 +74,7 @@ func NewHandler(fc *torrent.PieceCache, ss *torrent.Stats, s torrentService, ch 
 	r.Use(gin.ErrorLogger())
 	r.Use(Logger())
 	r.Use(crossOriginProtection())
+	r.Use(securityHeaders())
 
 	r.GET("/assets/*filepath", func(c *gin.Context) {
 		c.FileFromFS(c.Request.URL.Path, http.FS(web.Assets))
