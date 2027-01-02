@@ -28,7 +28,7 @@ graph TD
     subgraph "Data & Persistence"
         Engine[anacrolix/torrent Engine]
         Cache[Local Piece Cache]
-        DB[BoltDB - Metadata/Magnets]
+        DB[Badger - Metadata/Magnets]
     end
 
     UI --> TS
@@ -47,7 +47,7 @@ graph TD
 
 ## Signing in
 
-Every request to the Web UI, native API, qBittorrent-compatible API, and HTTPFS is gated behind a session cookie, except `/login` itself and static assets. There are two ways to obtain that session, depending on the caller.
+Every request to the Web UI, native API, qBittorrent-compatible API, and HTTPFS is gated behind a session cookie, except the two logins, static assets and the health checks. There are two ways to obtain that session, depending on the caller.
 
 ```mermaid
 sequenceDiagram
@@ -131,7 +131,7 @@ sequenceDiagram
     participant API as API / FUSE Interface
     participant VFS as Virtual Filesystem (VFS)
     participant TS as Torrent Service
-    participant DB as BoltDB (Persistence)
+    participant DB as Badger (Persistence)
     participant Engine as Torrent Engine
 
     Note over User, Engine: All actions below require a valid session (SID cookie) or, for WebDAV, Basic Auth —<br/>see Signing in above. Omitted from individual steps for brevity.
@@ -139,10 +139,10 @@ sequenceDiagram
     Note over User, Engine: Action: Add Torrent (Magnet/File)
     User->>API: Add Magnet Link (via UI/API)
     API->>TS: AddMagnet(Route, Magnet)
-    TS->>DB: Persist Magnet & Route Mapping
     TS->>Engine: Start Metadata Fetch
     Engine-->>TS: Metadata Ready (InfoHash)
     TS->>VFS: Register Torrent in Route
+    TS->>DB: Persist Magnet & Route Mapping
     VFS-->>User: Files visible in /mount/Route/
 
     Note over User, Engine: Action: Create Virtual Link (ln)
@@ -160,7 +160,7 @@ sequenceDiagram
     VFS->>VFS: Remove that torrent's file nodes
 ```
 
-- **Persistence First**: Whenever a torrent or link is added, it is first persisted to **BoltDB** before the VFS is updated. This ensures that the state is recoverable if the application crashes during metadata fetching.
+- **Stored once it's ready**: A new torrent is stored in `magnetdb` once its metadata arrives, or once `add_timeout` passes with `continue_when_add_timeout` on. If distribyted stops before that, add it again.
 - **Dynamic VFS**: The VFS does not require a restart to show new torrents. The `TorrentService` triggers a callback that injects the new file nodes directly into the active `ContainerFs`.
 - **Only what was removed goes**: When a torrent is removed, the VFS deletes only the file nodes associated with that torrent's InfoHash, leaving other routes and links intact.
 

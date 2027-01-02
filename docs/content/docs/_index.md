@@ -23,7 +23,7 @@ files and links.
 
 To see torrents as a folder, distribyted needs a FUSE driver:
 
-- **Linux:** the `fuse` or `fuse3` package. The container image has it already.
+- **Linux:** FUSE 2, which is the `fuse` package, or `libfuse2` beside `fuse3` (`libfuse2t64` on newer Debian and Ubuntu). The container image has it already.
 - **Windows:** [WinFsp](https://github.com/winfsp/winfsp).
 - **macOS:** [macFUSE](https://osxfuse.github.io/).
 
@@ -46,7 +46,9 @@ docker run -d --name distribyted \
   ghcr.io/apollogeddon/distribyted:latest
 ```
 
-The configuration file is then `data/config/config.yaml`, and your files are in `data/mount`. If that stays empty:
+The configuration file is then `data/config/config.yaml`, and your files are in `data/mount`. Only the
+container's user can read the configuration file, so get the password with `sudo grep pass data/config/config.yaml`. If
+`data/mount` stays empty:
 
 - **AppArmor blocks the mount** on Debian and Ubuntu. Add `--security-opt apparmor=unconfined`.
 - **`:rshared` is what shows the files outside the container.** Give it to every other container that reads them too, such as Plex, or use `:rslave` there.
@@ -66,6 +68,8 @@ If the file doesn't exist, distribyted writes one from its built-in template. Wi
 `--config` it uses `./distribyted-data/config/config.yaml`. `examples/conf_example.yaml` in the
 repository is that template with the passwords left for you to set. See
 [Configuration](configuration/) for every setting.
+
+On Linux, unless you run it as root, add `user_allow_other` to `/etc/fuse.conf` first, or set `fuse.allow_other: false` in the configuration file. Otherwise the folder stays empty.
 
 {{< callout type="warning" >}}
 The generated configuration logs in as `admin`, with a random password written to the file on

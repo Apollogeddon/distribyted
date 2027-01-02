@@ -33,7 +33,7 @@ line at the top says so once instead.
 
 While a torrent is being [saved to disk](../integration/#saving-a-torrent-to-disk), its name
 is next with a bar and how far it is. It's marked as saved for a day once it's done, and one that
-stopped says why. The torrent's own page has where it goes and how much is written, and buttons to try
+stopped says why. **Waiting at 40%** means that it stands still while something plays, and goes on by itself. The torrent's own page has where it goes and how much is written, and buttons to try
 again or stop.
 
 Then come three figures, each opening the page with the detail:
@@ -45,8 +45,8 @@ Then come three figures, each opening the page with the detail:
   that's sooner, and how much of it had been downloaded before, then evicted.
 
 Last are the speeds now with a chart of the last minute, and the four torrents added last. When
-a torrent was added is recorded from this version on: older ones, and those from the
-configuration file or a watched folder, have no time and aren't listed. The Library's *Newest*
+a torrent was added is recorded since version 1.8.0: older ones, and those from the
+configuration file or a torrent folder, have no time and aren't listed. The Library's *Newest*
 order uses the same times.
 
 The page refreshes every two seconds while it's in view. The links are checked every 30 seconds,
@@ -96,7 +96,7 @@ no peers left can start and then stop, and says so. Buttons download the start a
 file, free its cache, or delete it, and look for peers when it has none.
 
 Each file has the paths of the links that show it, so you can see what a library would lose
-before deleting the torrent. One from the configuration file or a watched folder can't be
+before deleting the torrent. One from the configuration file or a torrent folder can't be
 deleted here: take it out of there, then restart distribyted. **Copy magnet** copies its magnet
 link, and the peers at the end open to each one's address, client, how it was found, how much
 of the torrent it has, and its speeds, seeders first.
@@ -151,11 +151,14 @@ isn't waiting for anything is marked **Missing**. The line above the list counts
 ### Shared
 
 Local folders shared as torrents, each with its peers and, once the folder has been read, a
-magnet link that follows its contents. The tab is there once you share one. They're set in the `servers` section of the [configuration](../configuration/).
+magnet link that follows its contents. The tab is there once you share one. They're set in the `servers` section of the [configuration](../configuration/#servers).
+Others can only download them while **Upload** is on.
 
 {{< screenshot name="servers" alt="The shared folders" >}}
 
 ## Cache
+
+{{< screenshot name="cache" alt="What the cache holds, and what was downloaded and why" >}}
 
 What the piece cache (`global_cache_size`) holds, torrent by torrent, under the same names as
 the Library: how much of it each has, and when it was last read. The pieces read longest ago
@@ -176,9 +179,14 @@ time because the cache had evicted it; much of that means the cache is too small
 
 ## Setup
 
+{{< screenshot name="setup" alt="Setup, with a lock on what the configuration file sets" >}}
+
 Every setting in one place. Those with a lock are set in the [configuration](../configuration/) file, which wins over
-this page; the rest can be changed here. Most changes take effect at once, and one that waits for a
-restart says so after you save it. distribyted never restarts itself, as that would stop what's playing.
+this page; the rest can be changed here. The file that distribyted writes at first sets a few, such as the cache's size:
+to change one of those here, take it out of the file and restart.
+
+Speed limits, saving to disk and the cache's size are among those that change at once. Others, such as **Upload**,
+**Connections** and **DHT**, wait for a restart, and say so after you save them. distribyted never restarts itself, as that would stop what's playing.
 Logins, addresses, folders and routes are only shown. With `http.setup: view` in the file, all of it is.
 
 **Pause** stops saving to disk and uploading, for everything, until **Resume**. What's being played goes on.
