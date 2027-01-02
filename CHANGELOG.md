@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.15.0](https://github.com/Apollogeddon/distribyted/compare/v1.14.0...v1.15.0) (2027-01-02)
+
+
+### Features
+
+* **http:** Say when a save waits for what's playing ([#244](https://github.com/Apollogeddon/distribyted/issues/244)) ([5ca492c](https://github.com/Apollogeddon/distribyted/commit/5ca492c18a4b07f7fec15c61148fc675aa4a6a9d))
+
+
+### Bug Fixes
+
+* **torrent:** Don't let a slow torrent keep the others waiting ([#245](https://github.com/Apollogeddon/distribyted/issues/245)) ([8ca75c1](https://github.com/Apollogeddon/distribyted/commit/8ca75c1589bea16c1c45997925dd4eb49c7255f4))
+
 ## [1.14.0](https://github.com/Apollogeddon/distribyted/compare/v1.13.0...v1.14.0) (2027-01-02)
 
 
