@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.0](https://github.com/Apollogeddon/distribyted/compare/v1.15.0...v1.16.0) (2027-01-02)
+
+
+### Features
+
+* **http:** Log in with the password alone, and call the log Activity ([#247](https://github.com/Apollogeddon/distribyted/issues/247)) ([97a73f0](https://github.com/Apollogeddon/distribyted/commit/97a73f05f43a02a2fc473f97ed70885d7156b1a6))
+
 ## [1.15.0](https://github.com/Apollogeddon/distribyted/compare/v1.14.0...v1.15.0) (2027-01-02)
 
 
