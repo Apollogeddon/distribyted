@@ -155,7 +155,7 @@ func TestLoginPage_Get(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusOK, w.Code)
-	require.Contains(t, w.Body.String(), `name="username"`)
+	require.NotContains(t, w.Body.String(), `name="username"`)
 	require.Contains(t, w.Body.String(), `name="password"`)
 }
 
@@ -163,7 +163,7 @@ func TestLogin_Success(t *testing.T) {
 	r, err := NewHandler(nil, dtorrent.NewStats(), nil, nil, nil, nil, "", authedConf(), "", nil)
 	require.NoError(t, err)
 
-	form := url.Values{"username": {"test"}, "password": {"test"}, "next": {"/routes"}}
+	form := url.Values{"password": {"test"}, "next": {"/routes"}}
 	req, _ := http.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
@@ -172,6 +172,19 @@ func TestLogin_Success(t *testing.T) {
 	require.Equal(t, http.StatusFound, w.Code)
 	require.Equal(t, "/routes", w.Header().Get("Location"))
 	require.NotEmpty(t, w.Result().Cookies())
+}
+
+func TestQBitLogin_NeedsTheUsername(t *testing.T) {
+	r, err := NewHandler(nil, dtorrent.NewStats(), nil, nil, nil, nil, "", authedConf(), "", nil)
+	require.NoError(t, err)
+
+	form := url.Values{"password": {"test"}}
+	req, _ := http.NewRequest(http.MethodPost, "/api/v2/auth/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Empty(t, w.Result().Cookies())
 }
 
 func TestLogin_Failure(t *testing.T) {

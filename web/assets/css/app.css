@@ -229,6 +229,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* the pages that share a place in the sidebar */
 .subnav { display: flex; gap: 0.5rem; }
+.subnav > * { flex: 1 1 auto; justify-content: center; }
 
 /* a heading with those links: under it all with room to spare, else straight after the title,
    so they stay put from page to page */
@@ -601,6 +602,8 @@ dialog:has(.combo) { overflow: visible; }
   border: 1px solid var(--border-strong); border-radius: 999px;
   color: var(--text-2); font-size: 0.875rem; font-weight: 550;
 }
+/* the level filters fill the width */
+nav.filters .filter { flex: 1 1 auto; justify-content: center; }
 .filter:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
 .filter[aria-current] { background: var(--accent); border-color: transparent; color: var(--on-accent); }
 
@@ -659,7 +662,7 @@ dialog:has(.combo) { overflow: visible; }
 .login-card { width: min(24rem, 100%); padding: 2rem; }
 .login-card .brand { justify-content: center; padding: 0 0 0.5rem; font-size: 1.35rem; }
 
-.login-card h1 { margin-bottom: 1rem; font-size: 1.25rem; text-align: center; }
+.login-card > p { margin-bottom: 1.5rem; text-align: center; color: var(--text-2); }
 .login-card .btn { width: 100%; margin-top: 1.5rem; }
 .login-card .alert { margin-bottom: 1rem; }
 
@@ -776,7 +779,7 @@ a.figure:hover .figure-label { color: var(--accent-text); text-decoration: under
   .figures > .tile { padding: 0; border: 0; background: none; box-shadow: none; }
   /* level filters on one row */
   nav.filters { flex-wrap: nowrap; gap: 0.35rem; }
-  nav.filters .filter { flex: 1 1 auto; justify-content: center; padding: 0 0.5rem; font-size: 0.8125rem; }
+  nav.filters .filter { padding: 0 0.5rem; font-size: 0.8125rem; }
 }
 
 /* a page's search box and sort, above its list */

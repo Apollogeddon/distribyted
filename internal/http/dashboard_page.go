@@ -478,7 +478,7 @@ func (d *dashboard) torrentFigures(st *dashboardStats, brief []*torrent.TorrentS
 	// none of several having a peer is the connection's trouble, not each torrent's
 	if len(alone) > 1 && peers == 0 && settled == st.Torrents {
 		st.StuckTotal = len(alone)
-		return []problem{{text: "No torrent has any peers, so only what's cached can play", href: "/logs?level=warn", action: "See the log"}}
+		return []problem{{text: "No torrent has any peers, so only what's cached can play", href: "/logs?level=warn", action: "See activity"}}
 	}
 	st.addStuck(alone, titles)
 	switch len(alone) {

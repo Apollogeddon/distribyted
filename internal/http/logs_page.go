@@ -62,7 +62,7 @@ func newLogsPage(logPath, level, query string) logsPage {
 		}
 		return v.Encode()
 	}
-	page := logsPage{Title: "Logs", Level: level, Query: query, ListURL: "/logs/list?" + params(level)}
+	page := logsPage{Title: "Activity", Level: level, Query: query, ListURL: "/logs/list?" + params(level)}
 	for _, l := range logLevels {
 		label := map[string]string{"all": "All", "error": "Errors", "warn": "Warnings", "info": "Info", "debug": "Debug"}[l]
 		page.Filters = append(page.Filters, logFilter{
