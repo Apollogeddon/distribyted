@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -131,6 +133,31 @@ func TestTruncated(t *testing.T) {
 	}
 }
 
+// realSamples are files that other tools made.
+func realSamples(t testing.TB) map[string][]byte {
+	out := map[string][]byte{}
+	for _, kind := range []string{"film", "song"} {
+		names, err := filepath.Glob("../testenv/testdata/formats/" + kind + ".*")
+		require.NoError(t, err)
+		require.NotEmpty(t, names)
+		for _, p := range names {
+			b, err := os.ReadFile(p) //nolint:gosec // G304: this repository's own samples
+			require.NoError(t, err)
+			out[filepath.Base(p)] = b
+		}
+	}
+	return out
+}
+
+func TestTruncated_RealFiles(t *testing.T) {
+	for name, b := range realSamples(t) {
+		for n := 0; n < len(b); n += 1 + len(b)/300 {
+			d, ok := dur(t, b[:n], name)
+			require.Equal(t, ok, d > 0, "%s cut to %d", name, n)
+		}
+	}
+}
+
 func samples() map[string][]byte {
 	return map[string][]byte{
 		"a.mkv":  mkv(nil, f64(60_000)),
@@ -142,6 +169,9 @@ func samples() map[string][]byte {
 
 func FuzzDuration(f *testing.F) {
 	for name, b := range samples() {
+		f.Add(name, b)
+	}
+	for name, b := range realSamples(f) {
 		f.Add(name, b)
 	}
 	f.Add("a.mp3", []byte("ID3\x04\x00\x00\x7F\x7F\x7F\x7Fabc"))

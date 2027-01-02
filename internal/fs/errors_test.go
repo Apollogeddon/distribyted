@@ -278,6 +278,13 @@ func FuzzArchive(f *testing.F) {
 	f.Add(uint8(2), sevenZipOf("a.txt", []byte("hello")))
 	f.Add(uint8(2), []byte("7z\xbc\xaf\x27\x1c"))
 	f.Add(uint8(2), []byte(crashing7z))
+	for name, kind := range map[string]uint8{"a.zip": 0, "copy.zip": 0, "a.rar": 1, "copy.rar": 1, "split.part1.rar": 1, "locked.rar": 1, "a.7z": 2, "locked.7z": 2} {
+		b, err := os.ReadFile("../testenv/testdata/formats/" + name) //nolint:gosec // G304: this repository's own samples
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(kind, b)
+	}
 	f.Fuzz(func(t *testing.T, kind uint8, b []byte) {
 		l := []loader{&Zip{}, &Rar{}, &SevenZip{}}[kind%3]
 		files, err := listArchive(l, newCBR(b), int64(len(b)))
