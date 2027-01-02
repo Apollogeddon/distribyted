@@ -30,3 +30,24 @@ func TestOverridesApply(t *testing.T) {
 	overrides{webDAVIP: "0.0.0.0", webDAVPort: 8081}.apply(noDAV)
 	require.Nil(t, noDAV.WebDAV)
 }
+
+func TestLoginsFromTheEnvironment(t *testing.T) {
+	t.Setenv("DISTRIBYTED_HTTP_USER", "ann")
+	t.Setenv("DISTRIBYTED_HTTP_PASS", "first")
+	t.Setenv("DISTRIBYTED_WEBDAV_PASS", "second")
+	conf := config.AddDefaults(&config.Root{
+		HTTPGlobal: &config.HTTPGlobal{User: "u", Pass: "p"},
+		WebDAV:     &config.WebDAVGlobal{User: "u", Pass: "p"},
+	})
+	var o overrides
+	o.http, o.webDAV = logins()
+	o.apply(conf)
+	require.Equal(t, []string{"ann", "first"}, []string{conf.HTTPGlobal.User, conf.HTTPGlobal.Pass})
+	require.Equal(t, []string{"u", "second"}, []string{conf.WebDAV.User, conf.WebDAV.Pass}, "what isn't given stays")
+
+	// a file without a login is enough, and WebDAV stays off
+	bare := config.AddDefaults(&config.Root{})
+	o.apply(bare)
+	require.NoError(t, config.Validate(bare))
+	require.Nil(t, bare.WebDAV)
+}

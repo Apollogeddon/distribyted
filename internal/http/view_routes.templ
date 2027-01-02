@@ -50,7 +50,7 @@ templ addRouteHint() {
 // routesTable is the part of the torrents page that refreshes. It waits while a dialog is open,
 // so a refresh can't move a button out from under a confirmation.
 templ routesTable(p routesPage) {
-	<section id="routes" class="sections" aria-label="Torrents" hx-get={ p.TableURL } hx-trigger="every 2s [document.visibilityState === 'visible' && !document.querySelector('dialog[open]')], routes-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
+	<section id="routes" class="sections" aria-label="Torrents" hx-get={ p.TableURL } data-poll="undisturbed" hx-trigger="every 2s, routes-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
 		// a search puts its results first, which on a phone these would push out of view
 		if len(p.Stuck) > 0 && !p.Filtered() {
 			<section aria-labelledby="stuck-title">

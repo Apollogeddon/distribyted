@@ -76,7 +76,7 @@ func dashboardStatsView(st dashboardStats) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"stats\" class=\"sections\" hx-get=\"/dashboard/stats\" hx-trigger=\"every 2s [document.visibilityState === 'visible'], routes-changed from:body\" hx-swap=\"morph:outerHTML\" hx-ext=\"morph\"><h1 class=\"sr-only\">Dashboard</h1>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div id=\"stats\" class=\"sections\" hx-get=\"/dashboard/stats\" data-poll=\"visible\" hx-trigger=\"every 2s, routes-changed from:body\" hx-swap=\"morph:outerHTML\" hx-ext=\"morph\"><h1 class=\"sr-only\">Dashboard</h1>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

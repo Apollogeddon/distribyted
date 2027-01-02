@@ -37,6 +37,10 @@ Configures the web dashboard and management API.
 **Addresses and logins:** a configuration that names `ip: "0.0.0.0"` for `http` or `webdav` listens on every address, and distribyted logs a warning at startup for each. Change it to `127.0.0.1` unless other machines need it. A login left as `admin`/`admin` is only warned about at startup too, not refused: change `http.pass` and `webdav.pass`.
 {{< /callout >}}
 
+To keep a login out of the file, set `DISTRIBYTED_HTTP_USER` and `DISTRIBYTED_HTTP_PASS`, or `DISTRIBYTED_WEBDAV_USER` and `DISTRIBYTED_WEBDAV_PASS`, in the environment. They override the file, but don't turn on a login that `disable_auth` turns off, or WebDAV without a `webdav` section.
+
+A file you open under `/fs` runs no scripts, as a torrent can have a web page in it that would otherwise act as you.
+
 ### `webdav`
 Configures the WebDAV server for remote filesystem access.
 

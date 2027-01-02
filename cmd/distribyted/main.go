@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -106,6 +107,7 @@ func newApp() *cli.App {
 			// a port given on the command line or in the environment overrides the config
 			// file; 0 means use the config's (the flags' defaults match the config defaults)
 			o := overrides{httpIP: c.String(ipFlag), webDAVIP: c.String(webDAVIPFlag), fuseAllowOther: c.Bool(fuseAllowOther)}
+			o.http, o.webDAV = logins()
 			if c.IsSet(portFlag) {
 				o.httpPort = c.Int(portFlag)
 			}
@@ -272,6 +274,22 @@ type overrides struct {
 	httpPort, webDAVPort int
 	httpIP, webDAVIP     string
 	fuseAllowOther       bool
+	http, webDAV         login
+}
+
+// login is a user and password from the environment, which keeps them out of a config file that others can read.
+type login struct{ user, pass string }
+
+func (l login) over(user, pass *string) {
+	*user, *pass = cmp.Or(l.user, *user), cmp.Or(l.pass, *pass)
+}
+
+// logins reads the ones the environment gives. They are no flags, which every user of the machine could see.
+func logins() (http, webDAV login) {
+	of := func(section string) login {
+		return login{os.Getenv("DISTRIBYTED_" + section + "_USER"), os.Getenv("DISTRIBYTED_" + section + "_PASS")}
+	}
+	return of("HTTP"), of("WEBDAV")
 }
 
 func (o overrides) apply(conf *config.Root) {
@@ -281,7 +299,9 @@ func (o overrides) apply(conf *config.Root) {
 	if o.httpIP != "" {
 		conf.HTTPGlobal.IP = o.httpIP
 	}
+	o.http.over(&conf.HTTPGlobal.User, &conf.HTTPGlobal.Pass)
 	if conf.WebDAV != nil {
+		o.webDAV.over(&conf.WebDAV.User, &conf.WebDAV.Pass)
 		if o.webDAVPort != 0 {
 			conf.WebDAV.Port = o.webDAVPort
 		}
