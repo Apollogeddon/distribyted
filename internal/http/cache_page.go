@@ -31,7 +31,7 @@ type cachePage struct {
 	Downloads downloadsView
 }
 
-// tile is a figure in a box, and what it's of.
+// tile is a figure, and what it's of.
 type tile struct{ Name, Value, Note string }
 
 // downloadsView is what was downloaded, by why.

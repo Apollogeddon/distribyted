@@ -408,7 +408,7 @@ func (q *qBitTorrent) download(k torrent.Kept) {
 			q.RatioLimit = 0
 		}
 	case k.State == torrent.KeepFailed:
-	case k.Waiting:
+	case k.Waiting, k.Yielding: // an app that gives up on a slow one doesn't count this time
 		q.State = qBitStateQueued
 	case q.Dlspeed == 0 && q.NumSeeds+q.NumLeechs == 0:
 		q.State = qBitStateStalled

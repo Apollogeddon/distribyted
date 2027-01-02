@@ -21,6 +21,8 @@ const (
 	maxSaves = 4
 	// savedShown is how long one that's saved stays on the dashboard.
 	savedShown = 24 * time.Hour
+	// yieldingNote is why a torrent being saved waits.
+	yieldingNote = "Waiting while something plays. It goes on by itself."
 )
 
 // saveView is a torrent being saved to disk (torrents/setLocation), or one that is.
@@ -31,16 +33,19 @@ type saveView struct {
 	Percent         int
 	Amount, Place   string
 	NoStop          bool // its route saves everything, so it only stops by being removed
+	Yielding        bool // it waits for what's played
 	at              time.Time
 }
 
 func (s saveView) Width() string { return fmt.Sprintf("width: %d%%", s.Percent) }
 
 func (s saveView) Icon() string {
-	switch s.Level {
-	case "ok":
+	switch {
+	case s.Yielding:
+		return "clock"
+	case s.Level == "ok":
 		return "circle-check"
-	case "error":
+	case s.Level == "error":
 		return "triangle-alert"
 	}
 	return ""
@@ -64,7 +69,10 @@ func newSaveView(k torrent.Kept, title, href string) saveView {
 			break
 		}
 		v.Label = fmt.Sprintf("Saving to disk %d%%", v.Percent)
-		if k.Waiting && k.Done == 0 {
+		switch {
+		case k.Yielding:
+			v.Yielding, v.Label = true, fmt.Sprintf("Waiting at %d%%", v.Percent)
+		case k.Waiting && k.Done == 0:
 			v.Label = "Waiting to be saved"
 		}
 	}
@@ -105,6 +113,7 @@ func (d *dashboard) addSaves(st *dashboardStats, now time.Time, titles map[strin
 			problems = append(problems, problem{text: s.Title + " couldn't be saved to disk", minor: true, href: s.Href, action: "See the torrent"})
 		}
 	}
+	st.Yielding = slices.ContainsFunc(st.Saves, func(s saveView) bool { return s.Yielding })
 	if n := len(st.Saves) - maxSaves; n > 0 {
 		st.Saves, st.MoreSaves = st.Saves[:maxSaves], n
 	}

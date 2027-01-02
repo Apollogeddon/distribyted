@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+
 	"github.com/a-h/templ"
 	"github.com/gin-gonic/gin"
 )
@@ -12,5 +14,16 @@ func render(c *gin.Context, status int, comp templ.Component) {
 	c.Status(status)
 	if err := comp.Render(c.Request.Context(), c.Writer); err != nil {
 		_ = c.Error(err)
+	}
+}
+
+// sharesFolders marks a request while folders are shared, for the links between the library's pages.
+type sharesFolders struct{}
+
+func withShares(shared bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if shared {
+			c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), sharesFolders{}, true))
+		}
 	}
 }

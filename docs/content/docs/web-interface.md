@@ -5,12 +5,12 @@ weight: 2
 ---
 
 The web interface is at `http://localhost:4444` by default (`http.port` in the
-[configuration](../configuration/)). Sign in with `http.user` and `http.pass`. It follows
+[configuration](../configuration/)). Sign in with `http.pass`; you stay signed in for 24 hours after you last used it. It follows
 your system's light or dark setting.
 
-It has five places: **Dashboard**, **Library**, **Cache**, **Setup** and **System**. Library holds the
-torrents, files and links, and System the log and the shared folders, with buttons under the
-heading to move between them.
+It has five places: **Dashboard**, **Library**, **Cache**, **Setup** and **Activity**. Library holds the
+torrents, files and links, and any folders you share, with buttons under the heading to move
+between them.
 
 A banner at the top of every page but the dashboard, which says the same itself, says when streaming is in trouble: a read that has waited
 more than ten seconds for data, a file playing from a torrent with no peers left, reads
@@ -33,7 +33,7 @@ line at the top says so once instead.
 
 While a torrent is being [saved to disk](../integration/#saving-a-torrent-to-disk), its name
 is next with a bar and how far it is. It's marked as saved for a day once it's done, and one that
-stopped says why. The torrent's own page has where it goes and how much is written, and buttons to try
+stopped says why. **Waiting at 40%** means that it stands still while something plays, and goes on by itself. The torrent's own page has where it goes and how much is written, and buttons to try
 again or stop.
 
 Then come three figures, each opening the page with the detail:
@@ -148,7 +148,17 @@ isn't waiting for anything is marked **Missing**. The line above the list counts
 
 {{< screenshot name="links" alt="The Library's links" >}}
 
+### Shared
+
+Local folders shared as torrents, each with its peers and, once the folder has been read, a
+magnet link that follows its contents. The tab is there once you share one. They're set in the `servers` section of the [configuration](../configuration/#servers).
+Others can only download them while **Upload** is on.
+
+{{< screenshot name="servers" alt="The shared folders" >}}
+
 ## Cache
+
+{{< screenshot name="cache" alt="What the cache holds, and what was downloaded and why" >}}
 
 What the piece cache (`global_cache_size`) holds, torrent by torrent, under the same names as
 the Library: how much of it each has, and when it was last read. The pieces read longest ago
@@ -158,7 +168,7 @@ played.
 
 By default a tenth of the cache (`protected_cache_percent`) is kept for the start and end of
 every file large enough to play, which only other files' starts can evict, so a film played
-through doesn't make everything else wait for peers again. The boxes at the top say how
+through doesn't make everything else wait for peers again. **Space used** also says how
 long the latest files opened waited for their first byte, usually and at the slow end, and how
 much of that share is in use.
 
@@ -168,6 +178,8 @@ the next episode, or prepared by hand. A row notes how much of it was downloaded
 time because the cache had evicted it; much of that means the cache is too small.
 
 ## Setup
+
+{{< screenshot name="setup" alt="Setup, with a lock on what the configuration file sets" >}}
 
 Every setting in one place. Those with a lock are set in the [configuration](../configuration/) file, which wins over
 this page; the rest can be changed here. The file that distribyted writes at first sets a few, such as the cache's size:
@@ -186,23 +198,13 @@ limit finish that wait first.
 
 Each setting has a few usual choices. Any other value goes in the configuration file.
 
-## System
-
-### Log
+## Activity
 
 The newest entries first, filtered by level. New entries appear as they're written. The
 search box keeps the entries holding every word typed, in their message or fields, such as
 a film's name, a path or a torrent's hash.
 
-{{< screenshot name="logs" alt="The log" >}}
-
-### Shared folders
-
-Local folders shared as torrents, each with its peers and, once the folder has been read, a
-magnet link that follows its contents. They're set in the `servers` section of the [configuration](../configuration/#servers).
-Others can only download them while **Upload** is on.
-
-{{< screenshot name="servers" alt="The shared folders" >}}
+{{< screenshot name="logs" alt="Activity" >}}
 
 ## On a phone
 

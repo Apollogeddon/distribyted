@@ -40,6 +40,9 @@ func NewClient(st storage.ClientImpl, fis bep44.Store, cfg *config.TorrentGlobal
 	torrentCfg.NoDefaultPortForwarding = cfg.DisableUPnP
 	torrentCfg.NoDHT = cfg.DisableDHT
 	torrentCfg.KeepAliveTimeout = peerKeepAlive
+	// The library asks for 64 MiB at most across all torrents, the rarest first, so four large pieces of a
+	// slow one kept every other torrent waiting. What's played or saved only wants so much at a time anyway.
+	torrentCfg.MaxUnverifiedBytes = 0
 	if cfg.MaxConnsPerTorrent > 0 {
 		torrentCfg.EstablishedConnsPerTorrent = cfg.MaxConnsPerTorrent
 		// a dial to a dead address holds its slot for the whole dial timeout, so with half as many

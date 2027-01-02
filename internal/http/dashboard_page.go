@@ -119,6 +119,7 @@ type dashboardStats struct {
 	// counts the ones that aren't listed.
 	Saves     []saveView
 	MoreSaves int
+	Yielding  bool // some of them wait for what's played
 	Recent    []recentView
 	// Routes are the ones a torrent can be added to.
 	Routes []string
@@ -477,7 +478,7 @@ func (d *dashboard) torrentFigures(st *dashboardStats, brief []*torrent.TorrentS
 	// none of several having a peer is the connection's trouble, not each torrent's
 	if len(alone) > 1 && peers == 0 && settled == st.Torrents {
 		st.StuckTotal = len(alone)
-		return []problem{{text: "No torrent has any peers, so only what's cached can play", href: "/logs?level=warn", action: "See the log"}}
+		return []problem{{text: "No torrent has any peers, so only what's cached can play", href: "/logs?level=warn", action: "See activity"}}
 	}
 	st.addStuck(alone, titles)
 	switch len(alone) {

@@ -66,6 +66,8 @@ type Kept struct {
 	Problem string // a short line
 	// Waiting is one being saved that waits for others to finish, and Paused one that waits to be resumed.
 	Waiting, Paused bool
+	// Yielding is one being saved that gets nothing for now, as what someone is watching comes first.
+	Yielding bool
 	// ByRoute is one saved because its route saves every torrent added to it.
 	ByRoute bool
 	// Routes are those routes.
@@ -147,8 +149,9 @@ type keepJob struct {
 	roomFrom time.Time  // from when to look for it
 	taken    *takenName // stopped as something has one of its names, so it can go on without it
 	finished time.Time
-	held     bool // being changed, so it mustn't start
-	tried    bool // had a turn since the start
+	held     bool        // being changed, so it mustn't start
+	tried    bool        // had a turn since the start
+	yielding atomic.Bool // gets nothing for now, for the sake of what's played
 	// owners are the routes it's saved for, and keptByHand for SetLocation. It's nil for one saved
 	// before they were recorded, which its folder has to tell.
 	owners []string
@@ -596,6 +599,7 @@ func (s *Service) Keeps() map[string]Kept {
 		v := j.kept()
 		v.Paused = v.State != KeepDone && s.s.Paused(j.hash)
 		v.Waiting = v.State == KeepSaving && !running[j] && !v.Paused
+		v.Yielding = v.State == KeepSaving && running[j] && !v.Paused && j.yielding.Load()
 		v.Routes = slices.DeleteFunc(s.s.GetRoutesFromHash(j.hash), func(r string) bool { return !s.savedFor(r, j.hash) })
 		v.ByRoute = len(v.Routes) > 0
 		v.ByHand = j.byHand() || !v.ByRoute && j.legacy()

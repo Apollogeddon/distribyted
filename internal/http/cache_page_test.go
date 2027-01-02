@@ -136,3 +136,13 @@ func TestFirstByteTiles(t *testing.T) {
 	require.Equal(t, []tile{{"Latest start", "1s", "to the first byte"}},
 		firstByteTiles(dfs.FirstByteStats{Count: 1, Median: time.Second, P95: time.Second}))
 }
+
+// Without a piece cache the page keeps its two tiles side by side, and leaves out what's cached.
+func TestCachePage_Off(t *testing.T) {
+	body := renderToString(t, cacheView(cachePage{}))
+	require.Contains(t, body, "The piece cache isn't in use.")
+	require.Contains(t, body, `id="used-title"`)
+	require.Contains(t, body, `id="downloads-title"`)
+	require.NotContains(t, body, `id="cached-title"`)
+	require.Contains(t, renderToString(t, cacheView(cachePage{HasCache: true})), `id="cached-title"`)
+}

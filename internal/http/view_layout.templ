@@ -5,7 +5,8 @@ import "slices"
 // The page shell every signed-in page shares, and the small pieces most pages use. Pages
 // are typed Go components, compiled with templ (go generate) into view_*_templ.go.
 
-const htmxConfig = `{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}`
+// htmxConfig has htmx run no text as code and add no styles of its own, which the pages' policy refuses (headers.go).
+const htmxConfig = `{"allowEval":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}`
 
 // navItem is a place in the sidebar and the tabs. One with several pages opens the first, and
 // each of them shows the others (subnav).
@@ -21,10 +22,10 @@ type navPage struct {
 // navItems are few enough to fit side by side on a phone.
 var navItems = []navItem{
 	{"Dashboard", "layout-dashboard", []navPage{{"dashboard", "/", "Dashboard"}}},
-	{"Library", "folders", []navPage{{"routes", "/routes", "Torrents"}, {"files", "/files", "Files"}, {"links", "/links", "Links"}}},
+	{"Library", "folders", []navPage{{"routes", "/routes", "Torrents"}, {"files", "/files", "Files"}, {"links", "/links", "Links"}, {"servers", "/servers", "Shared"}}},
 	{"Cache", "hard-drive", []navPage{{"cache", "/cache", "Cache"}}},
 	{"Setup", "sliders-horizontal", []navPage{{"setup", "/setup", "Setup"}}},
-	{"System", "scroll-text", []navPage{{"logs", "/logs", "Log"}, {"servers", "/servers", "Shared folders"}}},
+	{"Activity", "scroll-text", []navPage{{"logs", "/logs", "Activity"}}},
 }
 
 func (i navItem) has(key string) bool {
@@ -78,9 +79,12 @@ templ subnav(active string) {
 		if item.has(active) && len(item.Pages) > 1 {
 			<nav class="subnav" aria-label={ item.Label }>
 				for _, p := range item.Pages {
-					<a class="filter" href={ templ.SafeURL(p.Href) } if p.Key == active {
-						aria-current="page"
-					}>{ p.Label }</a>
+					// Shared is there once a folder is
+					if p.Key != "servers" || p.Key == active || ctx.Value(sharesFolders{}) != nil {
+						<a class="filter" href={ templ.SafeURL(p.Href) } if p.Key == active {
+							aria-current="page"
+						}>{ p.Label }</a>
+					}
 				}
 			</nav>
 		}
@@ -210,7 +214,7 @@ templ dialogHead(id, title string) {
 }
 
 templ emptyState(iconName string) {
-	<div class="empty">
+	<div class="tile empty">
 		@icon(iconName)
 		<p>
 			{ children... }
@@ -235,11 +239,11 @@ templ loginPage(next string, failed, tooMany bool) {
 			<main class="login">
 				<div class="card login-card">
 					<div class="brand">@brandMark() distribyted</div>
-					<h1>Log in</h1>
+					<p>Log in to see your torrents.</p>
 					if failed {
 						<div class="alert alert-danger" role="alert">
 							@icon("triangle-alert")
-							<span>Wrong username or password.</span>
+							<span>Wrong password.</span>
 						</div>
 					}
 					if tooMany {
@@ -251,12 +255,8 @@ templ loginPage(next string, failed, tooMany bool) {
 					<form method="post" action="/login">
 						<input type="hidden" name="next" value={ next }/>
 						<div class="field">
-							<label for="username">Username</label>
-							<input class="input" type="text" id="username" name="username" autocomplete="username" autofocus required/>
-						</div>
-						<div class="field">
 							<label for="password">Password</label>
-							<input class="input" type="password" id="password" name="password" autocomplete="current-password" required/>
+							<input class="input" type="password" id="password" name="password" autocomplete="current-password" autofocus required/>
 						</div>
 						<button type="submit" class="btn btn-primary">Log in</button>
 					</form>
@@ -268,7 +268,7 @@ templ loginPage(next string, failed, tooMany bool) {
 
 // healthBanner is what's going wrong with streaming now, on every page; empty when nothing is.
 templ healthBanner(items []bannerItem) {
-	<div id="health-banner" class="banner-stack" role="status" hx-get="/banner" hx-trigger="load, every 10s [document.visibilityState === 'visible']" hx-swap="morph:outerHTML" hx-ext="morph">
+	<div id="health-banner" class="banner-stack" role="status" hx-get="/banner" data-poll="visible" hx-trigger="load, every 10s" hx-swap="morph:outerHTML" hx-ext="morph">
 		for _, it := range items {
 			<div class={ "alert", "alert-" + it.Level }>
 				@icon("triangle-alert")
@@ -286,7 +286,7 @@ templ healthBanner(items []bannerItem) {
 // more is what most people don't need, closed until it's asked for. It stays open through a
 // refresh, by its id.
 templ more(id, label string) {
-	<details class="more" id={ id }>
+	<details class="tile more" id={ id }>
 		<summary>{ label }</summary>
 		<div class="more-body">
 			{ children... }

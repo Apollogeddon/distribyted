@@ -50,7 +50,7 @@ templ addRouteHint() {
 // routesTable is the part of the torrents page that refreshes. It waits while a dialog is open,
 // so a refresh can't move a button out from under a confirmation.
 templ routesTable(p routesPage) {
-	<section id="routes" class="sections" aria-label="Torrents" hx-get={ p.TableURL } hx-trigger="every 2s [document.visibilityState === 'visible' && !document.querySelector('dialog[open]')], routes-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
+	<section id="routes" class="sections" aria-label="Torrents" hx-get={ p.TableURL } data-poll="undisturbed" hx-trigger="every 2s, routes-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
 		// a search puts its results first, which on a phone these would push out of view
 		if len(p.Stuck) > 0 && !p.Filtered() {
 			<section aria-labelledby="stuck-title">
@@ -60,7 +60,7 @@ templ routesTable(p routesPage) {
 						<a href="/routes?sort=attention">Show all { fmt.Sprint(p.StuckTotal) }</a>
 					}
 				</div>
-				<ul class="needs needs-grid">
+				<ul class="tile-grid">
 					for _, t := range p.Stuck {
 						@stuckRow(t)
 					}
@@ -83,9 +83,9 @@ templ routesTable(p routesPage) {
 					}
 				</div>
 				if r.Total == 0 {
-					<p class="quiet">No torrents yet. Use <strong>Add magnet</strong> to add one.</p>
+					<p class="tile quiet">No torrents yet. Use <strong>Add magnet</strong> to add one.</p>
 				} else if len(r.Torrents) > 0 {
-					<ul class="torrents">
+					<ul class="tile-grid">
 						for _, t := range r.Torrents {
 							@torrentRow(t)
 						}
@@ -107,7 +107,7 @@ templ routesTable(p routesPage) {
 
 // stuckRow is a torrent nobody shares, with what can be done about it.
 templ stuckRow(t torrentView) {
-	<li class="need" id={ "stuck-" + t.ID }>
+	<li class="tile need" id={ "stuck-" + t.ID }>
 		<div class="need-what">
 			<p class="need-name"><a href={ templ.SafeURL(t.Href) }>{ t.Title() }</a></p>
 			<span class="pill tone-warn">No peers</span>
@@ -133,7 +133,7 @@ templ findPeersButton(href, title string) {
 // torrentRow is a torrent's name, state and figures. All of it opens the torrent's page, where
 // the rest is.
 templ torrentRow(t torrentView) {
-	<li class="torrent" id={ t.ID }>
+	<li class="tile torrent" id={ t.ID }>
 		<div class="row-head">
 			<h3 class="torrent-name"><a href={ templ.SafeURL(t.Href) }>{ t.Title() }</a></h3>
 			<span class={ "pill", "tone-" + t.Status().Level }>{ t.Status().Label }</span>

@@ -229,6 +229,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* the pages that share a place in the sidebar */
 .subnav { display: flex; gap: 0.5rem; }
+.subnav > * { flex: 1 1 auto; justify-content: center; }
 
 /* a heading with those links: under it all with room to spare, else straight after the title,
    so they stay put from page to page */
@@ -293,22 +294,52 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---- Cards and lists ---- */
 
-.card {
+.card, .tile {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
-.empty {
+/* every group on a page is a tile: its icon and heading, then what's in it */
+.tile { min-width: 0; padding: 1.25rem 1.5rem; }
+.tile > h2, .tile .section-head h2, .tile .row-head h2 { display: flex; align-items: center; gap: 0.6rem; font-size: 1.05rem; }
+.tile > h2, .tile .section-head { margin-bottom: 0.6rem; }
+.tile h2 .icon { width: 1.2rem; height: 1.2rem; color: var(--accent-text); }
+
+/* a list in a tile: a line between its rows, which the tile's own padding ends */
+.rows { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.rows > li { min-width: 0; padding: 0.85rem 0; }
+.rows > li + li { border-top: 1px solid var(--border); }
+.tile > .rows { margin-bottom: -0.6rem; }
+/* a button at the end of a row: its icon is level with the tile's edge, not its box */
+.rows .btn-icon:last-child { margin-right: -0.65rem; }
+/* a list that is the tile */
+.tile.rows { padding: 0.4rem 1.5rem; }
+
+/* tiles two to a row, and a long list the same: an odd one at the end has the row to itself */
+.tile-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding: 0; list-style: none; }
+ul.tile-grid { margin: 0; }
+.tile-grid > li { padding: 1rem 1.25rem; }
+@media (min-width: 1100px) {
+  .tile-grid, .row-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .row-pairs { column-gap: 3rem; }
+  .row-pairs > li:nth-child(2) { border-top: 0; }
+  .tile-grid > :last-child:nth-child(odd), .row-pairs > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width: 899.98px) {
+  .tile { padding: 1rem 1.1rem; }
+  .tile.rows { padding: 0.25rem 1.1rem; }
+  .tile-grid { gap: 1rem; }
+}
+
+.tile.empty {
   display: flex; flex-direction: column; align-items: center; gap: 0.6rem;
   padding: 2.5rem 1rem; text-align: center; color: var(--text-2);
 }
-.empty .icon { width: 2.25rem; height: 2.25rem; color: var(--text-3); }
-.empty h2 { font-size: 1.1rem; }
+.empty > .icon { width: 2.25rem; height: 2.25rem; color: var(--text-3); }
+.tile.empty h2 { font-size: 1.1rem; }
 .empty p { max-width: 34rem; }
-.columns > .empty { grid-column: 1 / -1; }
 .empty .btn { margin-top: 0.4rem; }
-.empty .btn .icon { width: 1.15rem; height: 1.15rem; color: inherit; }
 
 .stack > * + * { margin-top: 1rem; }
 
@@ -419,13 +450,15 @@ dialog p { overflow-wrap: anywhere; color: var(--text-2); }
 .swatch.down { background: var(--chart-down); }
 .swatch.up { background: var(--chart-up); }
 
-.chart { display: grid; grid-template-columns: auto 1fr; gap: 0.75rem; padding: 0.5rem 0; }
+/* the chart is as tall as the tile beside it leaves room for */
+.speed { display: flex; flex-direction: column; }
+.chart { flex: 1; display: grid; grid-template-columns: auto 1fr; gap: 0.75rem; padding: 0.5rem 0; }
 .chart-axis {
-  position: relative; height: 160px; min-width: 4.5rem;
+  position: relative; min-height: 160px; min-width: 4.5rem;
   color: var(--text-3); font-size: 0.8125rem; text-align: right; font-variant-numeric: tabular-nums;
 }
 .chart-axis span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
-.chart-plot { position: relative; height: 160px; }
+.chart-plot { position: relative; min-height: 160px; }
 .chart-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .chart-grid { stroke: var(--border); stroke-width: 1; }
 .chart-line { fill: none; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
@@ -434,16 +467,15 @@ dialog p { overflow-wrap: anywhere; color: var(--text-2); }
 .chart-area { fill: var(--chart-down); opacity: 0.12; }
 .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); font-size: 0.9rem; }
 
-@media (max-width: 599.98px) { .chart-axis, .chart-plot { height: 130px; } }
+@media (max-width: 599.98px) { .chart-axis, .chart-plot { min-height: 130px; } }
 
 /* ---- Routes ---- */
 
 /* a torrent: all of it is its title's link, so it's as easy to hit as it looks */
-.torrents { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: 0.75rem 1.5rem; margin: 0 -0.75rem; padding: 0; list-style: none; }
-.torrent { position: relative; min-width: 0; padding: 0.75rem; border-radius: var(--radius-sm); }
-.torrent:hover { background: var(--hover); }
+.torrent { position: relative; }
+.torrent:hover { border-color: var(--border-strong); }
 .torrent-name { font-size: 1.0625rem; overflow-wrap: anywhere; }
-.torrent-name a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-sm); }
+.torrent-name a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
 .torrent-name a:hover { text-decoration: none; }
 .torrent-name a:focus-visible { outline: none; }
 .torrent-name a:focus-visible::after { outline: 2px solid var(--accent); }
@@ -480,12 +512,12 @@ dialog p { overflow-wrap: anywhere; color: var(--text-2); }
 .crumbs [aria-current] { font-weight: 600; overflow-wrap: anywhere; }
 
 /* each list lines its columns up across its rows */
-.files { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 1.25rem; margin-inline: -0.75rem; padding: 0; list-style: none; }
+.files { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 1.25rem; }
 .file {
   display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center;
-  min-height: 52px; padding: 0.35rem 0.75rem; border-radius: var(--radius-sm);
+  min-height: 60px;
 }
-.file:hover { background: var(--hover); }
+.rows > .file { padding: 0.5rem 0; }
 .file-name { display: flex; align-items: center; gap: 0.75rem; min-width: 0; font-weight: 550; }
 .file-name > a,
 .file-name > span { min-width: 0; overflow-wrap: anywhere; }
@@ -511,8 +543,7 @@ dialog:has(.readiness) { width: min(33rem, calc(100vw - 2rem)); }
 
 @media (max-width: 767.98px) {
   /* the name has the width to itself, unless it's a folder's, with nothing else to say */
-  .files { gap: 0 0.75rem; grid-template-columns: minmax(0, 1fr) auto; }
-  .file { padding: 0.55rem 0.75rem; }
+  .files { column-gap: 0.75rem; grid-template-columns: minmax(0, 1fr) auto; }
   .file-name { grid-column: 1 / -1; }
   .file-facts { flex-wrap: wrap; justify-content: flex-start; }
   .file-size { min-width: 0; }
@@ -523,9 +554,7 @@ dialog:has(.readiness) { width: min(33rem, calc(100vw - 2rem)); }
 
 /* ---- Links ---- */
 
-.links { display: grid; gap: 0.25rem; margin-inline: -0.75rem; padding: 0; list-style: none; }
-.link { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: center; gap: 0.35rem 1.5rem; padding: 0.6rem 0.75rem; border-radius: var(--radius-sm); }
-.link:hover { background: var(--hover); }
+.link { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: center; gap: 0.35rem 1.5rem; }
 .link-title { font-weight: 600; overflow-wrap: anywhere; }
 .link-path, .link-shows { color: var(--text-2); font-size: 0.875rem; overflow-wrap: anywhere; }
 .link-shows { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 1rem; }
@@ -573,20 +602,24 @@ dialog:has(.combo) { overflow: visible; }
   border: 1px solid var(--border-strong); border-radius: 999px;
   color: var(--text-2); font-size: 0.875rem; font-weight: 550;
 }
+/* the level filters fill the width */
+nav.filters .filter { flex: 1 1 auto; justify-content: center; }
 .filter:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
 .filter[aria-current] { background: var(--accent); border-color: transparent; color: var(--on-accent); }
 
 .log-scroll:focus-visible { outline-offset: -2px; }
-.log-scroll { max-height: max(320px, calc(100vh - 280px)); overflow: auto; border: solid var(--border); border-width: 1px 0; }
+.log-scroll { max-height: max(320px, calc(100vh - 280px)); padding: 0; overflow: auto; }
 .log-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .log-table th {
   position: sticky; top: 0; z-index: 1;
-  padding: 0.6rem 1rem; text-align: left; white-space: nowrap;
-  background: var(--bg); color: var(--text-2); font-weight: 600; font-size: 0.8125rem;
+  padding: 0.75rem 1rem; text-align: left; white-space: nowrap;
+  background: var(--surface); color: var(--text-2); font-weight: 600; font-size: 0.8125rem;
   border-bottom: 1px solid var(--border);
 }
 .log-table td { padding: 0.55rem 1rem; border-top: 1px solid var(--border); vertical-align: top; }
 .log-table tr:first-child td { border-top: 0; }
+.log-table th:first-child, .log-table td:first-child { padding-left: 1.5rem; }
+.log-table th:last-child, .log-table td:last-child { padding-right: 1.5rem; }
 .log-time, .log-component { white-space: nowrap; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .log-message { overflow-wrap: anywhere; min-width: 16rem; }
 .log-error { background: color-mix(in srgb, var(--danger-soft) 55%, transparent); }
@@ -605,19 +638,16 @@ dialog:has(.combo) { overflow: visible; }
   .log-scroll { max-height: none; }
   .log-table thead { display: none; }
   .log-table, .log-table tbody, .log-table tr, .log-table td { display: block; }
-  .log-table tr { padding: 0.65rem 0.75rem; border-top: 1px solid var(--border); }
+  .log-table tr { padding: 0.75rem 1.1rem; border-top: 1px solid var(--border); }
   .log-table tr:first-child { border-top: 0; }
-  .log-table td { padding: 0; border: 0; }
+  .log-table tr > td:nth-child(n) { padding: 0; border: 0; }
   .log-table td:nth-child(-n+3) { display: inline-block; margin-right: 0.5rem; }
   .log-message { min-width: 0; margin-top: 0.3rem; }
 }
 
 /* ---- Servers ---- */
 
-.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem 1.5rem; margin: 0 0 1.25rem; }
-.facts dt { color: var(--text-3); font-size: 0.85rem; }
-.facts dd { margin: 0.15rem 0 0; font-weight: 550; overflow-wrap: anywhere; }
-.shared h2 { font-size: 1.25rem; overflow-wrap: anywhere; }
+.shared h2 { overflow-wrap: anywhere; }
 .shared-folder { margin-top: 0.15rem; color: var(--text-2); overflow-wrap: anywhere; }
 .shared .field { margin-top: 1.1rem; }
 
@@ -632,7 +662,7 @@ dialog:has(.combo) { overflow: visible; }
 .login-card { width: min(24rem, 100%); padding: 2rem; }
 .login-card .brand { justify-content: center; padding: 0 0 0.5rem; font-size: 1.35rem; }
 
-.login-card h1 { margin-bottom: 1rem; font-size: 1.25rem; text-align: center; }
+.login-card > p { margin-bottom: 1.5rem; text-align: center; color: var(--text-2); }
 .login-card .btn { width: 100%; margin-top: 1.5rem; }
 .login-card .alert { margin-bottom: 1rem; }
 
@@ -653,21 +683,25 @@ dialog:has(.combo) { overflow: visible; }
 
 /* ---- Dashboard ---- */
 
-/* a page's sections: a heading on the page and what's under it, with no box round them */
-.sections > * + * { margin-top: 2.25rem; }
-.sections > .sr-only + * { margin-top: 0; }
-.section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; margin-bottom: 0.75rem; }
+/* a page's tiles, one under another */
+.sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+/* groups of tiles, under headings of their own */
+.sections > section:not(.tile) + section:not(.tile):not(.figures) { margin-top: 0.75rem; }
+.section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; margin-bottom: 0.75rem; }
 .section-head h2 { font-size: 1.25rem; overflow-wrap: anywhere; }
 .section-meta { color: var(--text-3); font-size: 0.875rem; }
-.quiet { max-width: 40rem; color: var(--text-2); }
+.quiet { color: var(--text-2); }
 .release { color: var(--text-3); font-size: 0.8125rem; overflow-wrap: anywhere; }
 @media (max-width: 899.98px) { .wide-only { display: none; } }
 /* two sections side by side where there's room for both */
-.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem 2.5rem; align-items: start; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
 @media (min-width: 1100px) {
-  .columns-side { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); }
+  /* two of the three columns the figures have */
+  .columns-side { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .columns-side > :first-child { grid-column: span 2; }
   .columns-even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 899.98px) { .sections, .columns { gap: 1rem; } }
 
 /* a row's title and state, then its figures on one quiet line */
 .row-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
@@ -677,62 +711,57 @@ dialog:has(.combo) { overflow: visible; }
 .row-facts strong { color: var(--text); font-weight: 600; }
 
 /* something that needs a person: its name, what's wrong and the one thing to do */
-.needs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
-.needs-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: 0.75rem 1.5rem; }
-.need {
-  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  padding: 0.8rem 0.9rem 0.8rem 1rem;
-  border: 1px solid var(--border); border-left: 4px solid var(--warn); border-radius: var(--radius-sm);
-  background: var(--surface);
-}
-.need-what { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.75rem; min-width: 0; }
-.need-name { flex-basis: 100%; font-weight: 600; overflow-wrap: anywhere; }
+/* a name too long to sit beside its button has the row, and the button goes under it */
+.need { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.need-what { min-width: 0; }
+.need-name { margin-bottom: 0.3rem; font-weight: 600; overflow-wrap: anywhere; }
 .need-name a { color: inherit; }
-.need-fact { color: var(--text-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.need-fact { margin-left: 0.75rem; color: var(--text-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .need .btn { flex: none; }
 
-/* everything in numbers, on one strip */
-.figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 1.5rem; padding: 1.1rem 0; border: solid var(--border); border-width: 1px 0; }
-.figure { display: block; min-width: 0; color: var(--text); }
-a.figure:hover { text-decoration: none; }
+/* a figure to a tile */
+.figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
+.figure { display: flex; flex-direction: column; color: var(--text); }
+.figure > dd { margin: 0; }
+/* level with the last line beside it */
+.figure .meter { margin-top: auto; }
+
+a.figure:hover { border-color: var(--border-strong); text-decoration: none; }
 a.figure:hover .figure-label { color: var(--accent-text); text-decoration: underline; }
 .figure-label { color: var(--text-2); font-size: 0.875rem; }
 .figure-value { font-size: 1.35rem; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .figure-note { color: var(--text-2); font-size: 0.8125rem; }
 
 /* whether it's working, in one line, and where to go when something isn't */
-.state { display: flex; align-items: flex-start; gap: 0.6rem; font-size: 1.0625rem; font-weight: 600; }
-.state .icon { flex: none; width: 1.35rem; height: 1.35rem; margin-top: 0.1rem; }
+.state { display: flex; align-items: center; gap: 0.6rem; font-size: 1.0625rem; font-weight: 600; }
+.tile.state { padding-block: 0.9rem; }
+.state .icon { width: 1.35rem; height: 1.35rem; }
 .state p { min-width: 0; overflow-wrap: anywhere; }
 .state a { white-space: nowrap; }
 .state-ok .icon { color: var(--ok); }
 .state-wait .icon { color: var(--idle); }
 .state-warn .icon { color: var(--warn); }
 .state-error .icon { color: var(--danger); }
-.sections > .state + * { margin-top: 1.5rem; }
 
 /* the torrents added last */
-.recent { display: grid; gap: 0.8rem; margin: 0; padding: 0; list-style: none; }
 .recent a { font-weight: 600; overflow-wrap: anywhere; color: var(--text); }
 .recent .row-facts { margin-top: 0.1rem; }
 
-/* a stream: its rail shows what has played, then what's cached ahead, then the rest */
-.saves { display: grid; gap: 1rem 2rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); margin: 0; padding: 0; list-style: none; }
+/* what's being saved to disk */
 .save { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; min-width: 0; }
 .save-name { min-width: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .save-label { display: inline-flex; align-items: baseline; gap: 0.4rem; color: var(--text-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .save-label svg { flex: none; align-self: center; width: 1rem; height: 1rem; }
+.save-note { margin: -0.25rem 0 0.75rem; }
+.save-why { margin-top: 0.5rem; }
 .save-ok { color: var(--ok); }
 .save-error { color: var(--warn); font-weight: 550; }
 .save .meter { flex-basis: 100%; margin-top: 0.4rem; }
 .row-facts .save-place { white-space: normal; overflow-wrap: anywhere; }
 
-.streams { display: grid; gap: 1.75rem; margin: 0; padding: 0; list-style: none; }
-.stream { min-width: 0; }
-.stream-name { font-size: 1.5rem; overflow-wrap: anywhere; }
+/* a stream: its rail shows what has played, then what's cached ahead, then the rest */
+.stream-name { font-size: 1.0625rem; overflow-wrap: anywhere; }
 .stream-name a { color: inherit; }
-.stream .pill { margin-top: 0.3rem; }
-.stream .row-facts { font-size: 0.9375rem; }
 .rail { position: relative; height: 12px; margin-top: 0.8rem; border-radius: 999px; background: var(--track); }
 .rail-buffer, .rail-played { position: absolute; inset: 0 auto 0 0; border-radius: 999px; }
 .rail-buffer { background: var(--data); }
@@ -745,11 +774,12 @@ a.figure:hover .figure-label { color: var(--accent-text); text-decoration: under
 .chart-line.up { stroke-dasharray: 4 3; stroke-width: 1.75; }
 
 @media (max-width: 599.98px) {
-  .figures { gap: 1rem; }
-  .stream-name { font-size: 1.35rem; }
+  /* the three figures share a tile */
+  .figures { gap: 0.5rem; padding: 1rem 1.1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+  .figures > .tile { padding: 0; border: 0; background: none; box-shadow: none; }
   /* level filters on one row */
   nav.filters { flex-wrap: nowrap; gap: 0.35rem; }
-  nav.filters .filter { flex: 1 1 auto; justify-content: center; padding: 0 0.5rem; font-size: 0.8125rem; }
+  nav.filters .filter { padding: 0 0.5rem; font-size: 0.8125rem; }
 }
 
 /* a page's search box and sort, above its list */
@@ -762,33 +792,35 @@ form.filters { flex-wrap: nowrap; }
 /* ---- A torrent's page ---- */
 
 .torrent-name a { color: inherit; }
-/* a title is the way in, so it's easier to hit than its text is tall */
-.stream-name a, .torrent-name a, .cached-name a { display: inline-block; margin: -0.25rem 0; padding: 0.25rem 0; }
+/* easier to hit than their text is tall, without moving what's round them */
+.stream-name a, .torrent-name a, .cached-name a, .need-name a, .tfile-name a, .recent a, .save-name, .section-head a,
+.state a, .alert a, .empty a, .filter-count a, .link-shows a { padding-block: 0.3rem; }
+.section-head a, .save-name { margin-block: -0.3rem; }
 .page-header + #torrent-body { margin-top: 0.75rem; }
-.torrent-lead .health { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; color: var(--text-2); }
+.torrent-lead .row-head { align-items: center; color: var(--text-2); font-size: 0.875rem; }
 .lead-figures { display: flex; flex-wrap: wrap; gap: 0.75rem 2.5rem; margin: 1rem 0 0; }
 .lead-figures dt { color: var(--text-2); font-size: 0.875rem; }
 .lead-figures dd { margin: 0; font-size: 1.35rem; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* figures in boxes, which fill every row however many there are */
-.tiles { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0 0; }
-.tiles > div { flex: 1 1 9rem; min-width: 0; padding: 0.7rem 0.9rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
-.tiles dt { color: var(--text-2); font-size: 0.875rem; }
-.tiles dd { margin: 0; font-size: 1.25rem; font-weight: 650; font-variant-numeric: tabular-nums; }
-.tiles dd small { display: block; color: var(--text-2); font-size: 0.8125rem; font-weight: 450; }
-.torrent-release { margin-bottom: 0.5rem; color: var(--text-2); font-size: 0.875rem; overflow-wrap: anywhere; }
+.torrent-release { overflow-wrap: anywhere; }
+/* as many figures as there are on one row, or two to a row where that's too narrow */
+.figure-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1.25rem; margin: 0; }
+.figure-tiles > .tile { padding: 1rem 1.25rem; }
+@media (max-width: 599.98px), (min-width: 900px) and (max-width: 1099.98px) {
+  .figure-tiles { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .figure-tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 .torrent-lead .pieces { height: 12px; margin-top: 1rem; }
 .lead-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; }
 .btn-plain { background: none; color: var(--text-2); }
 .btn-plain:hover:not(:disabled) { background: var(--hover); }
 .btn-plain.danger:hover:not(:disabled) { color: var(--danger); background: var(--danger-soft); }
-.tfiles { display: grid; gap: 1.1rem; margin: 0; padding: 0; list-style: none; }
 .tfile { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0.1rem 1rem; }
 .tfile-name { font-weight: 550; overflow-wrap: anywhere; }
 .tfile-name a { color: inherit; }
 .tfile-about { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 1.25rem; color: var(--text-2); font-size: 0.875rem; overflow-wrap: anywhere; }
 
 /* what most people don't need, closed until it's asked for */
-.more > summary { display: flex; align-items: center; gap: 0.5rem; width: fit-content; min-height: 44px; font-size: 1.0625rem; font-weight: 600; cursor: pointer; list-style: none; }
+.more > summary { display: flex; align-items: center; gap: 0.5rem; width: fit-content; min-height: 32px; font-size: 1.05rem; font-weight: 650; cursor: pointer; list-style: none; }
 .more > summary::-webkit-details-marker { display: none; }
 .more > summary::after {
   content: ""; width: 0.45rem; height: 0.45rem; margin: 0 0.15rem;
@@ -797,21 +829,26 @@ form.filters { flex-wrap: nowrap; }
 }
 .more[open] > summary::after { transform: rotate(135deg); }
 .more > summary:hover { color: var(--accent-text); }
-.more-body { padding: 0.5rem 0 0.75rem; }
-.more-body > p { max-width: 40rem; color: var(--text-2); }
-.more-body > * + * { margin-top: 1rem; }
-.more-body > * + section { margin-top: 1.5rem; }
-.more-body h2 { margin-bottom: 0.5rem; font-size: 1rem; }
+.more-body { padding-top: 0.75rem; }
+.tile.more { padding-block: 0.6rem; }
 
 /* ---- Cache ---- */
 
 .cache-used { color: var(--text-2); }
 .cache-used strong { margin-right: 0.5rem; color: var(--text); font-size: 2rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .cache-lead .meter { height: 12px; margin-top: 0.5rem; }
-.cached-list { display: grid; gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
+/* the facts share the height that the tile beside leaves */
+.cache-lead { display: flex; flex-direction: column; }
+.facts { flex: 1; display: flex; flex-direction: column; margin: 1rem 0 -0.6rem; }
+.facts > div { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.85rem 0; border-top: 1px solid var(--border); }
+.facts dt { color: var(--text-2); }
+.facts dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.facts small { margin-left: 0.5rem; color: var(--text-2); font-size: 0.8125rem; font-weight: 400; }
 .cached { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1.25rem; }
 .cached-name { font-size: 1.0625rem; overflow-wrap: anywhere; }
 .cached-name a { color: inherit; }
+.cached .release { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cached-other { margin-top: 1.25rem; }
 
 /* what was downloaded, and why */
 .data-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
@@ -835,10 +872,11 @@ form.filters { flex-wrap: nowrap; }
 
 /* a torrent's peers */
 .table-scroll { overflow-x: auto; }
-.more-body .table-scroll { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .peer-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-.peer-table th { padding: 0.6rem 1.25rem; text-align: left; color: var(--text-3); font-weight: 550; background: var(--surface-2); white-space: nowrap; }
-.peer-table td { padding: 0.55rem 1.25rem; border-top: 1px solid var(--border); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.peer-table th { padding: 0.6rem 0.75rem; text-align: left; color: var(--text-3); font-weight: 550; white-space: nowrap; }
+.peer-table td { padding: 0.55rem 0.75rem; border-top: 1px solid var(--border); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.peer-table th:first-child, .peer-table td:first-child { padding-left: 0; }
+.peer-table th:last-child, .peer-table td:last-child { padding-right: 0; }
 .peer-table .num { text-align: right; }
 /* after the rules above, which it overrides */
 @media (max-width: 599.98px) {
@@ -849,8 +887,8 @@ form.filters { flex-wrap: nowrap; }
   /* a peer per block: address and what it has, then its client and how it was found, then speeds */
   .peer-table thead { display: none; }
   .peer-table, .peer-table tbody { display: block; }
-  .peer-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 1rem; padding: 0.7rem 1rem; border-top: 1px solid var(--border); }
-  .peer-table td { padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  .peer-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 1rem; padding: 0.7rem 0; border-top: 1px solid var(--border); }
+  .peer-table tr > td { padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
   .peer-table td:nth-child(2), .peer-table td:nth-child(3) { color: var(--text-2); font-size: 0.8125rem; }
   .peer-table td:nth-child(3) { text-align: right; }
   .peer-table td:nth-child(4) { grid-column: 2; grid-row: 1; text-align: right; }
@@ -870,8 +908,6 @@ form.filters { flex-wrap: nowrap; }
 .setup .alert { margin-bottom: 1.25rem; }
 .setup-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
 .setup-card { padding: 1.25rem 1.5rem 0.75rem; }
-.setup-card h2 { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; font-size: 1.05rem; }
-.setup-card h2 .icon { width: 1.2rem; height: 1.2rem; color: var(--accent-text); }
 .setup-card dl { margin: 0; }
 .setup-card dl > div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 42px; padding: 0.3rem 0; }
 .setup form dl > div { min-height: 3.5rem; }

@@ -93,7 +93,7 @@ templ setupAction(url, on, iconName, label, question string) {
 templ setupCards(p setupPage) {
 	<div class="setup-cards">
 		for _, c := range p.Cards {
-			<section class="card setup-card">
+			<section class="tile setup-card">
 				<h2>
 					@icon(c.Icon)
 					{ c.Title }
@@ -107,7 +107,7 @@ templ setupCards(p setupPage) {
 		}
 	</div>
 	if len(p.Routes) > 0 {
-		<section class="card setup-card setup-routes">
+		<section class="tile setup-card setup-routes">
 			<h2>
 				@icon("folders")
 				Routes

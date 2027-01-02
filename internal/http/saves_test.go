@@ -115,6 +115,9 @@ func TestQBitTorrent_OfARouteThatSaves(t *testing.T) {
 		}
 	}
 
+	// one that waits for what's played isn't a slow one, and may have let its peers go
+	require.Equal(t, "queuedDL", show(0, &dtorrent.Kept{Yielding: true, Size: 1000, Done: 250}).State)
+
 	// another app has it too, or someone wants it there for good: it isn't to be moved or removed
 	q := show(1, &dtorrent.Kept{Size: 1000, Done: 1000, State: dtorrent.KeepDone, Shared: true})
 	require.Equal(t, "pausedUP", q.State)
@@ -134,6 +137,10 @@ func TestSaveView_OfARouteThatSaves(t *testing.T) {
 		return b.String()
 	}
 	require.NotContains(t, page(v), "<button")
+	require.NotContains(t, page(v), yieldingNote)
+	v = newSaveView(dtorrent.Kept{Yielding: true, ByRoute: true, Size: 1000, Done: 120}, "Film", "/film")
+	require.Equal(t, []string{"Waiting at 12%", "clock"}, []string{v.Label, v.Icon()})
+	require.Contains(t, page(v), yieldingNote)
 	v = newSaveView(dtorrent.Kept{ByRoute: true, State: dtorrent.KeepFailed, Problem: "The disk is full"}, "Film", "/film")
 	require.Contains(t, page(v), "Try again")
 	require.NotContains(t, page(v), "Stop")

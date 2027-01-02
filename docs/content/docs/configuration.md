@@ -27,7 +27,7 @@ Configures the web dashboard and management API.
 | `port` | The port for the HTTP server. The `--http-port` flag or `DISTRIBYTED_HTTP_PORT` overrides it. | `4444` |
 | `ip` | The IP address to bind to. `127.0.0.1` serves this machine only; `0.0.0.0` serves every address, so use it only on a network you trust or behind a proxy with TLS, as logins travel in plain HTTP. The `--http-ip` flag or `DISTRIBYTED_HTTP_IP` overrides it. | `127.0.0.1` (the container image sets `0.0.0.0`) |
 | `httpfs` | Serves the files over HTTP at `/fs`. **Files** in the web interface needs it to download. | `false`, but `true` in the generated configuration |
-| `user` | Username for the web interface, native API and qBittorrent-compatible API. Required unless `disable_auth` is `true`. | `admin` in the generated configuration |
+| `user` | Username for the native API and qBittorrent-compatible API. Required unless `disable_auth` is `true`. | `admin` in the generated configuration |
 | `pass` | Password for the web interface, native API and qBittorrent-compatible API. Required unless `disable_auth` is `true`: an empty one is rejected at startup. | A random one, written to the generated configuration on first run |
 | `disable_auth` | Set to `true` to run the HTTP interface with no authentication at all. | `false` |
 | `setup` | `change` lets the [Setup page](../web-interface/#setup), and apps through the qBittorrent-compatible API, change the settings that this file doesn't set. `view` has them show every setting and change none, and ignores what was changed before, so that this file is all there is. | `change` |
@@ -36,6 +36,10 @@ Configures the web dashboard and management API.
 {{< callout type="warning" >}}
 **Addresses and logins:** a configuration that names `ip: "0.0.0.0"` for `http` or `webdav` listens on every address, and distribyted logs a warning at startup for each. Change it to `127.0.0.1` unless other machines need it. A login left as `admin`/`admin` is only warned about at startup too, not refused: change `http.pass` and `webdav.pass`.
 {{< /callout >}}
+
+To keep a login out of the file, set `DISTRIBYTED_HTTP_USER` and `DISTRIBYTED_HTTP_PASS`, or `DISTRIBYTED_WEBDAV_USER` and `DISTRIBYTED_WEBDAV_PASS`, in the environment. They override the file, but don't turn on a login that `disable_auth` turns off, or WebDAV without a `webdav` section.
+
+A file you open under `/fs` runs no scripts, as a torrent can have a web page in it that would otherwise act as you.
 
 ### `webdav`
 Configures the WebDAV server for remote filesystem access. Without this section, WebDAV is off.

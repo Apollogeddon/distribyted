@@ -204,6 +204,17 @@
         };
     }
 
+    // a refresh on a timer has no event behind it, and waits while data-poll says so: an htmx
+    // filter would say it in the markup, but runs as code, which the pages' policy refuses
+    document.body.addEventListener("htmx:beforeRequest", function (e) {
+        var poll = e.target.dataset.poll;
+        if (!poll || e.detail.requestConfig.triggeringEvent) return;
+        var dialog = poll === "dialog" && e.target.closest("dialog");
+        if (document.hidden ||
+            (poll === "undisturbed" && document.querySelector("dialog[open]")) ||
+            (dialog && !dialog.open)) e.preventDefault();
+    });
+
     document.body.addEventListener("htmx:confirm", function (e) {
         if (!e.detail.question) return;
         e.preventDefault();

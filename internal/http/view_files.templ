@@ -14,7 +14,7 @@ templ filesView(p filesPage) {
 
 // filesList is the folder being shown, which refreshes, and which folder links replace.
 templ filesList(p filesPage) {
-	<section id="files-view" class="stack" aria-label="Folder contents" hx-get={ p.ListURL } hx-trigger="every 5s [document.visibilityState === 'visible' && !document.querySelector('dialog[open]')], files-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
+	<section id="files-view" class="stack" aria-label="Folder contents" hx-get={ p.ListURL } data-poll="undisturbed" hx-trigger="every 5s, files-changed from:body" hx-swap="morph:outerHTML" hx-ext="morph">
 		<div class="toolbar">
 			<nav class="crumbs" aria-label="Folder">
 				<ol>
@@ -45,7 +45,7 @@ templ filesList(p filesPage) {
 				This folder is empty.
 			}
 		} else {
-			<ul class="files">
+			<ul class="tile rows files">
 				for _, e := range p.Entries {
 					@fileRow(e)
 				}
@@ -126,7 +126,7 @@ templ nameFormView(f nameForm) {
 
 // readinessDialog is how ready a torrent's file is to play, refreshed while it's open.
 templ readinessDialog(v readinessView) {
-	<div id="readiness" class="readiness" hx-get={ v.URL } hx-trigger="every 2s [document.getElementById('file-dialog').open]" hx-swap="morph:outerHTML" hx-ext="morph">
+	<div id="readiness" class="readiness" hx-get={ v.URL } data-poll="dialog" hx-trigger="every 2s" hx-swap="morph:outerHTML" hx-ext="morph">
 		@dialogHead("file-dialog-title", "Ready to play?")
 		if v.Missing {
 			<p>“{ v.Name }” isn't a torrent's file any more.</p>

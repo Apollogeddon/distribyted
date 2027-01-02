@@ -135,7 +135,7 @@ routes:
 
 Set the client's category to the route's name, and turn on **Remove Completed** for it. Put the folder on the same disk as the library, so that importing takes no time or space.
 
-- **A torrent is finished once it's all there.** Until then it's `queuedDL`, `downloading`, or `stalledDL` with nobody to get it from. Then it's `pausedUP` with its seeding limit reached, so Radarr and Sonarr import it, then remove it with its files.
+- **A torrent is finished once it's all there.** Until then it's `downloading`, `stalledDL` with nobody to get it from, or `queuedDL` while it waits for others or for what's being played. Then it's `pausedUP` with its seeding limit reached, so Radarr and Sonarr import it, then remove it with its files.
 - **It never streams unless it's told to.** While the folder is missing or can't be written to, adding a torrent fails.
 - **Only what's added from then on is saved.** Torrents already in the route go on streaming, and a file that was moved into a library isn't downloaded again at the next start.
 - **The same torrent can also be in a route that streams.** Deleting it through the API then removes only the download, and deleting the stream from the mount leaves the download.
