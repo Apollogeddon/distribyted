@@ -55,3 +55,32 @@ func TestKeeper_HoldingBackForPlaybackDoesNotLoseATurn(t *testing.T) {
 		require.InDelta(t, (keepStall + keepBackOff).Seconds(), (took - time.Hour).Seconds(), 1, "one that gets nothing goes on for too long")
 	})
 }
+
+// It says that it waits for someone watching from when it has got nothing for a while, until it gets a piece
+// or nobody watches any more.
+func TestCopyRun_SaysThatItYields(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &copyRun{j: &keepJob{}, playing: true}
+		note := func(peers int) bool {
+			r.noteYielding(peers)
+			return r.j.yielding.Load()
+		}
+		r.hungryAt = time.Now()
+		require.True(t, note(0), "it has no peers as it asks for nothing")
+		time.Sleep(keepBackOff + time.Second)
+		require.True(t, note(1), "it asks for a piece again, but has none yet")
+		require.False(t, note(0), "nobody to get it from")
+		r.wroteAt = time.Now()
+		require.False(t, note(1), "it got a piece")
+		r.hungryAt = time.Now()
+		require.False(t, note(1), "it got one just now")
+		time.Sleep(yieldingAfter)
+		r.hungryAt = time.Now()
+		require.True(t, note(1))
+		r.playing = false
+		require.False(t, note(1), "nobody watches any more")
+		r.playing, r.gaveWay = true, true
+		r.hungryAt = time.Time{}
+		require.True(t, note(1), "streams come first")
+	})
+}

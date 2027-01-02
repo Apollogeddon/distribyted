@@ -146,6 +146,9 @@ templ torrentSave(s saveView, url string) {
 			<span>{ s.Amount }</span>
 			<span class="mono save-place">{ s.Place }</span>
 		</p>
+		if s.Yielding {
+			<p class="figure-note save-why">{ yieldingNote }</p>
+		}
 		if s.Level == "error" || s.Level != "ok" && !s.NoStop {
 			<div class="lead-actions">
 				if s.Level == "error" {

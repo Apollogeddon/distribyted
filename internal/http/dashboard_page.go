@@ -119,6 +119,7 @@ type dashboardStats struct {
 	// counts the ones that aren't listed.
 	Saves     []saveView
 	MoreSaves int
+	Yielding  bool // some of them wait for what's played
 	Recent    []recentView
 	// Routes are the ones a torrent can be added to.
 	Routes []string
