@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/Apollogeddon/distribyted/compare/v1.13.0...v1.14.0) (2027-01-02)
+
+
+### Features
+
+* **http:** Logins from the environment, and stricter pages ([#242](https://github.com/Apollogeddon/distribyted/issues/242)) ([a6eb41e](https://github.com/Apollogeddon/distribyted/commit/a6eb41ebac1dc2673ed12b0b2f9f2e52ba89f545))
+
 ## [1.13.0](https://github.com/Apollogeddon/distribyted/compare/v1.12.1...v1.13.0) (2027-01-01)
 
 
