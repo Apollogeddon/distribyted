@@ -58,7 +58,7 @@ add it to, it says how to make one in the configuration file, as the Library doe
 **Now playing** lists the files being read, as a player streams them. Each has a rail like
 a player's: what has played, in the text colour; what's cached ahead of it, in blue; and,
 under it, which parts of the whole file are cached. For a video or audio file (MKV, WebM,
-MP4, MOV, M4A, FLAC or MP3), distribyted reads how long it plays from its header, once, and
+MP4, MOV, M4A, AVI, TS, WMV, FLAC, MP3, OGG, Opus or WAV), distribyted reads how long it plays from its header, once, and
 shows the position and what's buffered as times; for anything else, such as a book, a PDF
 or a ROM, they're in bytes. The position is estimated from how far into the file the player
 reads, so it's approximate for a file whose bitrate varies. A stream whose read has waited
@@ -119,7 +119,8 @@ all of it, ahead of time. A file over half the piece cache (`global_cache_size`)
 can't be downloaded whole, as it would push everything else out.
 
 A file linked into a library, as Radarr's and Sonarr's imports do, has its start and end
-downloaded straight away, so its first play starts at once.
+downloaded straight away, so its first play starts at once. That's 32 MB and 8 MB, or 4 MB and 1 MB
+of a file under 64 MB, so a library of books or music isn't downloaded whole.
 
 When an episode that's been played is 95% through, the next one, the next file in the
 folder it's linked into (or in its torrent's own folder, for a season pack), has its first
@@ -129,6 +130,10 @@ Five minutes is worked out from the playing episode's size and duration, from 64
 where it was for at least 30% of the file, and, when its duration is known, no faster than
 twice real time: a library app reading the last minutes for the credits, or reading the
 whole file at full speed, doesn't get the next episode downloaded.
+
+Files under 100 MB, such as tracks, chapters and photos, work the same way, sooner: once half of one
+has been read, the next is downloaded, whole if it's 64 MB or less. They're taken in order of their
+numbers, so *Track 2* comes before *Track 10*. Reading only a track's tags doesn't count.
 
 {{< screenshot name="files" alt="The Library's files" >}}
 
@@ -174,7 +179,7 @@ much of that share is in use.
 
 **Downloaded** says what was downloaded in the last day and since distribyted started, and
 why: read by a player or another app through the mount, linked into a library, got ready as
-the next episode, or prepared by hand. A row notes how much of it was downloaded a second
+the next file, or prepared by hand. A row notes how much of it was downloaded a second
 time because the cache had evicted it; much of that means the cache is too small.
 
 ## Setup

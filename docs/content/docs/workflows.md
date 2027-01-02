@@ -1,7 +1,7 @@
 ---
 title: Workflows
 description: Diagrams of signing in, adding a torrent, reading a file and opening an archive.
-weight: 5
+weight: 6
 ---
 
 What happens inside distribyted when you sign in, add a torrent, read a file or open an archive.

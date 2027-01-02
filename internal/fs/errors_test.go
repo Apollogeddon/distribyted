@@ -18,6 +18,7 @@ import (
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 	tstorage "github.com/anacrolix/torrent/storage"
+	"github.com/nwaples/rardecode/v2"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 )
@@ -182,14 +183,21 @@ func TestZip_FoldersAndNestedArchives(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
-func TestRar_EntryGone(t *testing.T) {
+func TestRar_Unreadable(t *testing.T) {
 	b := storedRar(map[string][]byte{"a.txt": []byte("a")}, []string{"a.txt"})
-	_, err := openRarEntry(newCBR(b), int64(len(b)), "b.txt")
+	for _, n := range []int{0, 3, 15} {
+		_, err := (&Rar{}).getFiles(newCBR(b[:n]), int64(n))
+		require.Error(t, err, n)
+	}
+	// the solid reader looks for the entry from the archive's start
+	vols := rardecode.FileSystem(volumes{name: "a.rar", r: newCBR(b), size: int64(len(b))})
+	_, err := openSolidEntry("a.rar", vols, "b.txt")
 	require.ErrorIs(t, err, os.ErrNotExist)
-	_, err = openRarEntry(newCBR(b[:40]), 40, "b.txt")
-	require.Error(t, err)
-	_, err = openRarEntry(newCBR(nil), 0, "a.txt")
-	require.Error(t, err)
+	r, err := openSolidEntry("a.rar", vols, "a.txt")
+	require.NoError(t, err)
+	got, err := io.ReadAll(r)
+	require.NoError(t, err)
+	require.Equal(t, "a", string(got))
 }
 
 // An entry that can't be extracted fails to read, each time, and the next handle can try again.

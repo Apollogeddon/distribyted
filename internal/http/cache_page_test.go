@@ -112,7 +112,7 @@ func TestCachePage_DownloadsAndProtected(t *testing.T) {
 	require.NoError(t, err)
 	body := get(r, "/cache/list").Body.String()
 	require.Contains(t, body, "Downloaded")
-	for _, why := range []string{"Read", "Linked into the library", "Next episode", "Prepared by hand"} {
+	for _, why := range []string{"Read", "Linked into the library", "Next file", "Prepared by hand"} {
 		require.Contains(t, body, why)
 	}
 	require.Contains(t, body, "Kept for quick starts")

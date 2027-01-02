@@ -123,6 +123,6 @@ func TestFilesReadinessDialog_NextEpisode(t *testing.T) {
 	r, f := readyTree(t, 1000)
 	f.r.Asked, f.r.Lead, f.r.Cached = dfs.PrepareLead, 100, 20
 	body := get(r, "/files/readiness?path="+url.QueryEscape(filmPath)).Body.String()
-	require.Contains(t, body, "Next episode: first 100 B and end")
+	require.Contains(t, body, "Next file: first 100 B and end")
 	require.Contains(t, body, "Downloading ahead")
 }

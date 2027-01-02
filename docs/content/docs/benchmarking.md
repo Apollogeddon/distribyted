@@ -1,7 +1,7 @@
 ---
 title: Benchmarking
 description: How to run the benchmarks, and what they have shown so far.
-weight: 8
+weight: 9
 ---
 
 `task bench` runs distribyted's performance/latency benchmark suite

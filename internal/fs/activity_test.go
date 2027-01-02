@@ -212,16 +212,49 @@ func TestActivity_NearEndLead(t *testing.T) {
 	require.Equal(t, int64(100<<20), lead)
 }
 
-// A small file isn't an episode, and distribyted's own reads never count.
-func TestActivity_NearEndNeverForSmallOrQuiet(t *testing.T) {
+// A small file counts once half of it was read, however fast, and its tags or a subtitle don't;
+// distribyted's own reads never do.
+func TestActivity_NearEndForSmallFiles(t *testing.T) {
 	tick := fakeClock(t)
+	for _, c := range []struct {
+		name  string
+		mib   int64
+		reads [][2]int64
+		fires bool
+	}{
+		{"half of a track", 50, [][2]int64{{0, 25}}, true},
+		{"its tags", 50, [][2]int64{{0, 2}, {49, 50}}, false},
+		{"its start, over and over", 50, [][2]int64{{0, 10}, {0, 10}, {0, 10}, {0, 10}}, false},
+		{"a short one", 4, [][2]int64{{0, 3}}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, fired := episode(t, 0)
+			f.len = c.mib << 20
+			h := f.NewHandle()
+			defer func() { _ = h.Close() }()
+			for _, r := range c.reads {
+				read(f, h, r[0], r[1], tick, time.Millisecond)
+			}
+			_, ok := firedLead(t, fired)
+			require.Equal(t, c.fires, ok)
+			if c.fires {
+				read(f, h, c.mib/2, c.mib, tick, time.Millisecond)
+				_, again := firedLead(t, fired)
+				require.False(t, again, "once each time through")
+				read(f, h, 0, c.mib, tick, time.Millisecond)
+				_, again = firedLead(t, fired)
+				require.True(t, again, "played again, its next may be gone from the cache")
+			}
+		})
+	}
+
 	f, fired := episode(t, 0)
-	f.len = 50 << 20
+	f.len = 100 << 10
 	h := f.NewHandle()
-	read(f, h, 0, 50, tick, time.Second)
+	h.activity().done(0, 100<<10)
 	_ = h.Close()
 	_, ok := firedLead(t, fired)
-	require.False(t, ok, "a small file isn't an episode")
+	require.False(t, ok, "a subtitle is read beside what's played")
 
 	f.len = 1000 << 20
 	q := f.NewHandle()

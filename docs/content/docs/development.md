@@ -1,7 +1,7 @@
 ---
 title: Development
 description: Build distribyted from source, run its tests, and send a change.
-weight: 7
+weight: 8
 ---
 
 For building distribyted from source or changing it.
