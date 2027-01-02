@@ -25,10 +25,18 @@ func GetSupportedFactories() map[string]FsFactory {
 	}
 }
 
-// archiveFactory opens an archive file as a folder, reading it through a handle of its own.
+// archiveFactory opens an archive file as a folder, reading it through a handle of its own, with
+// the other files it's split over.
 func archiveFactory(l loader) FsFactory {
 	return func(f File) (Filesystem, error) {
-		if tf, ok := f.(*torrentFile); ok {
+		if tf := torrentFileOf(f); tf != nil {
+			if _, isRar := l.(*Rar); isRar {
+				return NewArchive(tf.NewHandle(), tf.len, &Rar{name: path.Base(tf.path), beside: tf.siblings}), nil
+			}
+			if strings.HasSuffix(tf.path, ".001") {
+				r := &joinedReader{}
+				return NewArchive(r, 0, &cutArchive{loader: l, first: tf, r: r}), nil
+			}
 			f = tf.NewHandle()
 		}
 		if af, ok := f.(*ArchiveFile); ok {
@@ -194,7 +202,7 @@ func (s *storage) addLocked(f File, p string, m mounted) error {
 	}
 
 	var archive Filesystem
-	if ffs := s.factories[path.Ext(p)]; ffs != nil {
+	if ffs := s.factories[archiveExt(f, p)]; ffs != nil {
 		var err error
 		if archive, err = ffs(f); err != nil {
 			return err

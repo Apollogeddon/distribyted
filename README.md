@@ -34,7 +34,7 @@ distribyted is a torrent client that shows torrents as files. You can open them 
 - **Plays straight away.** Watch a film in Plex or VLC without waiting for the download.
 - **Mounts anywhere.** Use it as a folder on Linux, macOS and Windows, or over WebDAV or HTTP.
 - **Works with Radarr and Sonarr.** They add and remove torrents as they would in qBittorrent.
-- **Opens archives.** Look inside `.zip`, `.rar` and `.7z` files without extracting them yourself.
+- **Opens archives.** Look inside `.zip`, `.rar` and `.7z` files without extracting them yourself, even when they're split into parts.
 - **Saves what you want to keep.** Stream a torrent, or download it to disk for good.
 - **Slows down when you want.** Limit its speed, at set hours too, or pause it, from the Setup page.
 - **Shares folders.** Turn a local folder into a torrent, with a magnet link that stays up to date.

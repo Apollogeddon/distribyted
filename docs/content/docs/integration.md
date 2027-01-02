@@ -1,7 +1,7 @@
 ---
 title: Integration
 description: Connect Radarr, Sonarr and Plex, use the HTTP API, and set up health checks.
-weight: 4
+weight: 5
 ---
 
 Radarr, Sonarr and Prowlarr use distribyted as if it were qBittorrent, and Plex, Jellyfin and Emby read its files like any others.

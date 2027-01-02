@@ -292,7 +292,10 @@ type preparingFile struct {
 	*fs.MemoryFile
 	mu    sync.Mutex
 	asked []fs.Request
+	size  int64 // stands in for the content's
 }
+
+func (p *preparingFile) Size() int64 { return max(p.size, p.MemoryFile.Size()) }
 
 func (p *preparingFile) Prepare(r fs.Request) bool {
 	p.mu.Lock()

@@ -1,6 +1,6 @@
 // Package media reads how long a video or audio file plays for, from its header, without
-// decoding it. It knows Matroska (MKV, WebM), MP4 and QuickTime (MP4, M4V, MOV, M4A), FLAC
-// and MP3; anything else, such as a ROM, a book or a PDF, has no duration.
+// decoding it. It knows Matroska (MKV, WebM), MP4 and QuickTime (MP4, M4V, MOV, M4A), AVI,
+// MPEG transport streams (TS, M2TS), WMV, FLAC, MP3, Ogg and Opus, and WAV; anything else, such as a ROM, a book or a PDF, has no duration.
 package media
 
 import (
@@ -30,6 +30,16 @@ func reader(name string) func(io.ReaderAt, int64) (time.Duration, error) {
 		return flac
 	case ".mp3":
 		return mp3
+	case ".ogg", ".oga", ".opus":
+		return ogg
+	case ".wav":
+		return wav
+	case ".avi":
+		return avi
+	case ".wmv", ".wma", ".asf":
+		return asf
+	case ".ts", ".m2ts", ".mts":
+		return transportStream
 	}
 	return nil
 }

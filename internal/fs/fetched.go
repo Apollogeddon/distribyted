@@ -20,7 +20,8 @@ const (
 	ReasonRead Reason = iota
 	// ReasonLink is the start and end of a file just linked into a library.
 	ReasonLink
-	// ReasonNextEpisode is the lead of the episode after one nearly finished.
+	// ReasonNextEpisode is the lead of the episode after one nearly finished, or the next track
+	// or photo.
 	ReasonNextEpisode
 	// ReasonButton is a preparation asked for in the web interface.
 	ReasonButton
@@ -34,7 +35,7 @@ func (r Reason) String() string {
 	case ReasonLink:
 		return "Linked into the library"
 	case ReasonNextEpisode:
-		return "Next episode"
+		return "Next file"
 	case ReasonButton:
 		return "Prepared by hand"
 	case ReasonKeep:

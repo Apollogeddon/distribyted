@@ -16,7 +16,7 @@ import (
 
 // splitHostPort parses a "host:port" address into anacrolix/torrent's
 // PeerInfo shape, failing the benchmark on error instead of ignoring it.
-func splitHostPort(b *testing.B, addr string) (string, uint16) {
+func splitHostPort(b testing.TB, addr string) (string, uint16) {
 	b.Helper()
 	host, portStr, err := net.SplitHostPort(addr)
 	require.NoError(b, err)

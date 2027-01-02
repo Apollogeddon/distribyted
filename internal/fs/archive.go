@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -38,12 +40,27 @@ func (fs *Zip) getFiles(reader iio.Reader, size int64) (map[string]*ArchiveFile,
 
 		n := filepath.Join(string(os.PathSeparator), f.Name) //nolint:gosec // G305: a path in the virtual filesystem, never on disk; joining onto the root cleans away any ".."
 		af := NewArchiveFile(rf, f.FileInfo().Size())
+		// bit 0 is set on an encrypted entry
+		if f.Method == zip.Store && f.Flags&1 == 0 && f.CompressedSize64 == f.UncompressedSize64 {
+			af.direct = func() (iio.Reader, error) {
+				off, err := f.DataOffset()
+				if err != nil {
+					return nil, err
+				}
+				return sectionReader{io.NewSectionReader(reader, off, af.len)}, nil
+			}
+		}
 
 		out[n] = af
 	}
 
 	return out, nil
 }
+
+// sectionReader is an entry that's in its archive uncompressed, read where it lies.
+type sectionReader struct{ *io.SectionReader }
+
+func (sectionReader) Close() error { return nil }
 
 var _ loader = &SevenZip{}
 
@@ -77,52 +94,82 @@ func (fs *SevenZip) getFiles(reader iio.Reader, size int64) (map[string]*Archive
 
 var _ loader = &Rar{}
 
-type Rar struct{}
+// Rar reads a .rar, split over several files or not.
+type Rar struct {
+	// name is the archive's file name, which the names of its other parts follow from, and
+	// beside the files they're looked for among. Without them it's an archive in one file.
+	name   string
+	beside *siblings
+}
+
+func (fs *Rar) parts() int { return fs.beside.len() }
 
 func (fs *Rar) getFiles(reader iio.Reader, size int64) (map[string]*ArchiveFile, error) {
-	r, err := rardecode.NewReader(iio.NewSeekerWrapper(reader, size))
+	name := fs.name
+	if name == "" {
+		name = "archive.rar"
+	}
+	vols := rardecode.FileSystem(volumes{name: name, r: reader, size: size, beside: fs.beside})
+	fs.beside.askForEdges(name)
+	// what's in a torrent is checked as it downloads, and an entry being checked can't be read
+	// from its middle
+	files, err := rardecode.List(name, vols, rardecode.SkipCheck)
 	if err != nil {
 		return nil, err
 	}
 
 	out := make(map[string]*ArchiveFile)
-	for {
-		header, err := r.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		if header.IsDir {
+	for _, f := range files {
+		if f.IsDir {
 			continue
 		}
-
-		// a RAR archive can only be read in order, and listing it has already read r to the
-		// end, so each entry is opened with a fresh reader skipped forward to it
-		name := header.Name
 		rf := func() (io.Reader, error) {
-			return openRarEntry(reader, size, name)
+			r, err := f.Open()
+			if errors.Is(err, rardecode.ErrSolidOpen) {
+				return openSolidEntry(name, vols, f.Name)
+			}
+			return r, err
 		}
-
-		n := filepath.Join(string(os.PathSeparator), header.Name)
-
-		af := NewArchiveFile(rf, header.UnPackedSize)
-
-		out[n] = af
+		af := NewArchiveFile(rf, f.UnPackedSize)
+		if !f.Solid && !f.UnKnownSize {
+			open := func() (io.ReadSeekCloser, error) {
+				r, err := f.Open()
+				if err != nil {
+					return nil, err
+				}
+				// only an entry that isn't compressed or encrypted can seek
+				sr, ok := r.(io.ReadSeekCloser)
+				if !ok {
+					_ = r.Close()
+					return nil, errNotDirect
+				}
+				return sr, nil
+			}
+			af.direct = func() (iio.Reader, error) {
+				r, err := open()
+				if err != nil {
+					return nil, err
+				}
+				return &seekReader{open: open, size: af.len, idle: []*seekable{{ReadSeekCloser: r, left: af.len}}}, nil
+			}
+		}
+		out[filepath.Join(string(os.PathSeparator), f.Name)] = af
 	}
 
 	return out, nil
 }
 
-func openRarEntry(reader iio.Reader, size int64, name string) (io.Reader, error) {
-	r, err := rardecode.NewReader(iio.NewSeekerWrapper(reader, size))
+// openSolidEntry reads a solid archive, whose entries build on those before them, from its
+// start up to the entry.
+func openSolidEntry(archive string, vols rardecode.Option, name string) (io.Reader, error) {
+	r, err := rardecode.OpenReader(archive, vols)
 	if err != nil {
 		return nil, err
 	}
 	for {
 		header, err := r.Next()
 		if err != nil {
+			_ = r.Close()
 			if errors.Is(err, io.EOF) {
 				return nil, os.ErrNotExist
 			}
@@ -132,6 +179,132 @@ func openRarEntry(reader iio.Reader, size int64, name string) (io.Reader, error)
 			return r, nil
 		}
 	}
+}
+
+// maxIdleSeekers is how many readers of an entry are kept for the next reads, one for each
+// place it's being read.
+const maxIdleSeekers = 3
+
+// seekReader reads at offsets through an entry's readers, which seek. Reads at once in different
+// places each have their own.
+type seekReader struct {
+	open func() (io.ReadSeekCloser, error)
+	size int64
+
+	mu     sync.Mutex
+	idle   []*seekable // the one read last, last
+	closed bool
+	pos    int64 // where the next Read starts
+}
+
+type seekable struct {
+	io.ReadSeekCloser
+	// at is where it is, and left how much more it gives: it stops once it has read the entry's
+	// size in all, wherever it seeked to between, so another is opened before that
+	at, left int64
+}
+
+// take is the idle reader nearest off with n bytes left in it, or a new one if none is near and
+// few are kept.
+func (s *seekReader) take(off, n int64) (*seekable, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, os.ErrClosed
+	}
+	best, dist := -1, int64(math.MaxInt64)
+	for i, r := range s.idle {
+		if d := max(off-r.at, r.at-off); r.left >= n && d < dist {
+			best, dist = i, d
+		}
+	}
+	if best >= 0 && (dist <= seqSlack || len(s.idle) >= maxIdleSeekers) {
+		r := s.idle[best]
+		s.idle = slices.Delete(s.idle, best, best+1)
+		s.mu.Unlock()
+		return r, nil
+	}
+	s.mu.Unlock()
+	r, err := s.open()
+	if err != nil {
+		return nil, err
+	}
+	return &seekable{ReadSeekCloser: r, left: s.size}, nil
+}
+
+func (s *seekReader) put(r *seekable) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || r.left == 0 {
+		_ = r.Close()
+		return
+	}
+	s.idle = append(s.idle, r)
+	if len(s.idle) > maxIdleSeekers {
+		_ = s.idle[0].Close()
+		s.idle = slices.Delete(s.idle, 0, 1)
+	}
+}
+
+func (s *seekReader) ReadAt(p []byte, off int64) (n int, err error) {
+	defer recoverArchive(&err)
+	if off >= s.size {
+		return 0, io.EOF
+	}
+	want := p[:min(int64(len(p)), s.size-off)]
+	r, err := s.take(off, int64(len(want)))
+	if err != nil {
+		return 0, err
+	}
+	good := false
+	defer func() {
+		// one that failed, or crashed, isn't read again
+		if good {
+			s.put(r)
+		} else {
+			_ = r.Close()
+		}
+	}()
+	if off != r.at {
+		if _, err := r.Seek(off, io.SeekStart); err != nil {
+			return 0, err
+		}
+	}
+	n, err = io.ReadFull(r, want)
+	r.at, r.left = off+int64(n), r.left-int64(n)
+	if err != nil {
+		return n, err
+	}
+	good = true
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (s *seekReader) Read(p []byte) (int, error) {
+	s.mu.Lock()
+	pos := s.pos
+	s.mu.Unlock()
+	n, err := s.ReadAt(p, pos)
+	s.mu.Lock()
+	s.pos = pos + int64(n)
+	s.mu.Unlock()
+	if n > 0 && errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return n, err
+}
+
+func (s *seekReader) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	for _, r := range s.idle {
+		_ = r.Close()
+	}
+	s.idle = nil
+	return nil
 }
 
 type loader interface {
@@ -148,6 +321,7 @@ type archive struct {
 	mu      sync.Mutex
 	loaded  bool
 	loadErr error
+	parts   int // how many files its folder had when it was last listed
 	l       loader
 }
 
@@ -189,9 +363,16 @@ func (g guardedReader) Read(p []byte) (n int, err error) {
 func (fs *archive) loadOnce() error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
-	if fs.loaded {
+	// one that was missing a part is listed again once its folder has more files
+	split, _ := fs.l.(interface{ parts() int })
+	parts := 0
+	if split != nil {
+		parts = split.parts()
+	}
+	if fs.loaded && (fs.loadErr == nil || parts == fs.parts) {
 		return fs.loadErr
 	}
+	fs.parts = parts
 
 	files, err := listArchive(fs.l, fs.r, fs.size)
 	if err != nil {
@@ -208,7 +389,7 @@ func (fs *archive) loadOnce() error {
 			return err
 		}
 	}
-	fs.loaded = true
+	fs.loaded, fs.loadErr = true, nil
 	return nil
 }
 
@@ -302,6 +483,9 @@ func init() { SetExtractLimit(DefaultExtractLimit) }
 // DefaultExtractLimit is the extraction limit when the configuration sets none.
 const DefaultExtractLimit = 4 << 30
 
+// errNotDirect is an entry that has to be extracted to be read.
+var errNotDirect = errors.New("the entry has to be extracted")
+
 func NewArchiveFile(open func() (io.Reader, error), len int64) *ArchiveFile {
 	return &ArchiveFile{
 		open: open,
@@ -314,7 +498,10 @@ func NewArchiveFile(open func() (io.Reader, error), len int64) *ArchiveFile {
 type ArchiveFile struct {
 	BaseFile
 	open func() (io.Reader, error)
-	len  int64
+	// direct, if set, reads the entry where it lies in the archive, so nothing is extracted. It
+	// fails with errNotDirect for one that turns out to need it.
+	direct func() (iio.Reader, error)
+	len    int64
 
 	// limit overrides the extraction limit for this entry; 0 uses SetExtractLimit's.
 	limit int64
@@ -322,6 +509,11 @@ type ArchiveFile struct {
 	mu     sync.Mutex
 	shared iio.Reader
 	users  int
+}
+
+func (d *ArchiveFile) openDirect() (r iio.Reader, err error) {
+	defer recoverArchive(&err)
+	return d.direct()
 }
 
 func (d *ArchiveFile) openGuarded() (r io.Reader, err error) {
@@ -333,6 +525,15 @@ func (d *ArchiveFile) openGuarded() (r io.Reader, err error) {
 func (d *ArchiveFile) acquire() (iio.Reader, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.shared == nil && d.direct != nil {
+		r, err := d.openDirect()
+		if err != nil && !errors.Is(err, errNotDirect) {
+			return nil, err
+		}
+		if err == nil {
+			d.shared = r
+		}
+	}
 	if d.shared == nil {
 		limit := d.limit
 		if limit == 0 {

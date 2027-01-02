@@ -99,7 +99,7 @@ func newReadinessView(cfs containerFS, conf *config.Root, p string) readinessVie
 	case dfs.PrepareLead:
 		// the start is whole pieces, so a little more is cached than asked for
 		lead := min(r.Lead, r.Size)
-		v.Asked = "Next episode: first " + humanize.IBytes(uint64(max(lead, 0))) + " and end"
+		v.Asked = "Next file: first " + humanize.IBytes(uint64(max(lead, 0))) + " and end"
 		v.Preparing = !r.End || r.Cached < lead
 	}
 	if limit := wholeFileLimit(conf); limit >= 0 && r.Size > limit {

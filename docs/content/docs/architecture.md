@@ -1,7 +1,7 @@
 ---
 title: Architecture
 description: The parts distribyted is made of, and how a read becomes a download.
-weight: 6
+weight: 7
 ---
 
 distribyted is designed as a modular bridge between the BitTorrent protocol and standard filesystem interfaces (FUSE, WebDAV, HTTP). It allows for **random-access reads** over a BitTorrent swarm by treating the torrent data as a lazy-loaded block device.
@@ -48,6 +48,7 @@ The HTTP server (`internal/http`) protects everything except `/login`, static as
 - **Saved torrents**: How far each torrent being [saved to disk](../integration/#saving-a-torrent-to-disk) has got is stored in `magnetdb` too, so it goes on after a restart. The few pieces that files left out share with those saved are kept whole in `kept-edges`, in the metadata folder.
 
 ## Archives
-A `.zip`, `.rar` or `.7z` file in a torrent shows up as a folder.
+A `.zip`, `.rar` or `.7z` file in a torrent shows up as a folder, unless its route has `archives: files`. One split over several files, such as `.part1.rar` and on, `.rar` with `.r00` and on, or `.7z.001` and on, opens from the first of them.
 - **Listing it** reads only the parts of the archive that name its files.
-- **Reading a file in it** extracts that one file to a temporary file as it is read, and downloads what that needs. The others stay as they are. `torrent.archive_extract_limit` is the largest one it will extract.
+- **Reading a file in it that isn't compressed**, in a `.zip` or `.rar`, reads it where it lies, so any part of it opens at once.
+- **Reading any other file in it** extracts that one file to a temporary file as it is read, and downloads what that needs. The others stay as they are. `torrent.archive_extract_limit` is the largest one it will extract.

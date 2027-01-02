@@ -231,6 +231,9 @@ func (s *setup) page(typed map[string]string) setupPage {
 		if r.SaveFolder != "" {
 			v = "Saved"
 		}
+		if r.Archives == config.ArchivesAsFiles {
+			v += ", archives as files"
+		}
 		p.Routes = append(p.Routes, setupRoute{r.Name, v})
 	}
 	return p

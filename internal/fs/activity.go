@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"math/bits"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -123,6 +124,15 @@ func (a *handleActivity) done(off int64, n int) {
 	a.sharedBytes = shared.bytes
 	a.mu.Unlock()
 
+	if f.onNearEnd != nil && f.len >= minReadThrough && f.len < minNearEndFile {
+		if f.run.readThrough(off, n, f.len, now) {
+			go func() {
+				defer func() { <-nextSmall }()
+				f.onNearEnd(f.hash, f.path, LeadFor(f.len, 0))
+			}()
+		}
+		return
+	}
 	if f.onNearEnd == nil || f.len < minNearEndFile || max(own.bytes, shared.bytes)*100 < f.len*minPlayedPercent {
 		return
 	}
@@ -174,6 +184,44 @@ type fileRun struct {
 	mu    sync.Mutex
 	run   readRun
 	fired bool // nearEnd fired for this run
+
+	// seen has a bit for each 64th of a small file that was read (readThrough), read is when it
+	// last was, and through whether enough of it was
+	seen    uint64
+	read    time.Time
+	through bool
+}
+
+// nextSmall has a place for each search for the file after a small one under way. An app that
+// reads thousands of them through starts one for each; those past it are let go.
+var nextSmall = make(chan struct{}, 4)
+
+// readThrough adds a read of n at off in a small file, size bytes long, and reports whether
+// enough of it has now been read for the next one to be got ready, taking a place in nextSmall.
+// It says so once, until the file is read again from its start or after a while.
+func (f *fileRun) readThrough(off int64, n int, size int64, now time.Time) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if now.Sub(f.read) > readAgainAfter || f.through && off == 0 {
+		f.seen, f.through = 0, false
+	}
+	f.read = now
+	// a part counts once its middle was read, so reading the same one again adds nothing
+	for i := range int64(64) {
+		if mid := size * (2*i + 1) / 128; mid >= off && mid < off+int64(n) {
+			f.seen |= 1 << i
+		}
+	}
+	if f.through || bits.OnesCount64(f.seen)*100 < 64*readThroughPercent {
+		return false
+	}
+	select {
+	case nextSmall <- struct{}{}:
+		f.through = true
+		return true
+	default:
+		return false
+	}
 }
 
 func (f *fileRun) advance(off int64, n int, now time.Time) readRun {
@@ -223,9 +271,19 @@ func playedAtPace(n, size int64, d, took time.Duration) bool {
 const (
 	// nearEndPercent is how far into a file a read has to be to count as nearly finished.
 	nearEndPercent = 95
-	// minNearEndFile is the smallest file whose end is watched for: an episode, not a
-	// subtitle or a sample.
+	// minNearEndFile is the smallest file whose end is watched for: an episode, or anything
+	// else long enough for the next one to wait until then.
 	minNearEndFile = 100 << 20
+	// readThroughPercent is how much of a smaller file, a song, a chapter or a photo, has to be
+	// read for the next one to be got ready. An app takes one of those in a few seconds, so
+	// neither its end nor its pace says whether someone is playing it; one that only wants its
+	// tags or its cover reads less.
+	readThroughPercent = 50
+	// readAgainAfter is how long a small file goes unread before the next read starts it over.
+	readAgainAfter = 10 * time.Minute
+	// minReadThrough leaves out subtitles, covers and the like, which are read whole beside
+	// what's played.
+	minReadThrough = 256 << 10
 	// minPlayedPercent is how much of a file a handle has to have read without jumping for
 	// its end to mean an episode is finishing: a player skipping an intro still does, a
 	// library app reading the last minutes for its credits doesn't.

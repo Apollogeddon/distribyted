@@ -1,6 +1,7 @@
 package torrent
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ func TestNextEpisode_FromTheLibraryFolder(t *testing.T) {
 	eps := map[string]*preparingFile{}
 	// separate torrents, one episode each, as single-episode grabs are
 	for _, n := range []string{"E01", "E02", "E03"} {
-		f := &preparingFile{MemoryFile: fs.NewMemoryFile([]byte(n))}
+		f := &preparingFile{MemoryFile: fs.NewMemoryFile([]byte(n)), size: 1 << 30}
 		eps[n] = f
 		require.NoError(t, e.route.Storage.Add(f, "/Show."+n+"/show."+n+".mkv"))
 	}
@@ -48,7 +49,7 @@ func TestNextEpisode_FromTheLibraryFolder(t *testing.T) {
 func TestNextEpisode_FromASeasonPack(t *testing.T) {
 	e := newLinkEnv(t)
 	e1 := &preparingFile{MemoryFile: fs.NewMemoryFile([]byte("1"))}
-	e2 := &preparingFile{MemoryFile: fs.NewMemoryFile([]byte("2"))}
+	e2 := &preparingFile{MemoryFile: fs.NewMemoryFile([]byte("2")), size: 1 << 30}
 	require.NoError(t, e.route.Storage.Add(e1, "/Show.S01/Show.S01E01.mkv"))
 	require.NoError(t, e.route.Storage.Add(e2, "/Show.S01/Show.S01E02.mkv"))
 	require.NoError(t, e.route.Storage.Add(fs.NewMemoryFile([]byte("subs")), "/Show.S01/Show.S01E01.en.srt"))
@@ -60,4 +61,28 @@ func TestNextEpisode_FromASeasonPack(t *testing.T) {
 	PrepareNextEpisodes(e.svc, cfs)
 	e.svc.nearEnd("torrents", "", "Show.S01/Show.S01E01.mkv", 100<<20)
 	require.Equal(t, []fs.Preparation{fs.PrepareLead}, e2.prepared())
+}
+
+// The next track is small enough to download whole, and comes by its number.
+func TestNextEpisode_TracksAreTakenWhole(t *testing.T) {
+	e := newLinkEnv(t)
+	tracks := map[string]*preparingFile{}
+	for _, n := range []string{"1", "2", "3", "10"} {
+		tracks[n] = &preparingFile{MemoryFile: fs.NewMemoryFile([]byte(n)), size: wholeNextFile}
+		require.NoError(t, e.route.Storage.Add(tracks[n], "/Album/Track "+n+".flac"))
+	}
+	cfs, _ := e.boot()
+	PrepareNextEpisodes(e.svc, cfs)
+	e.svc.nearEnd("torrents", "", "Album/Track 1.flac", 1<<20)
+	e.svc.nearEnd("torrents", "", "Album/Track 3.flac", 1<<20)
+	require.Equal(t, []fs.Request{{What: fs.PrepareAll, Why: fs.ReasonNextEpisode}}, tracks["2"].requests())
+	require.Len(t, tracks["10"].requests(), 1)
+	require.Empty(t, tracks["3"].requests())
+}
+
+func TestNaturalOrder(t *testing.T) {
+	in := []string{"Track 10", "Track 2", "Track 02b", "Track", "track 1", "Track 2b", "2", "10", "S01E09", "S01E10", "S1E8", "0", "Track 99999999999999999999999"}
+	slices.SortFunc(in, naturalOrder)
+	require.Equal(t, []string{"0", "2", "10", "S1E8", "S01E09", "S01E10", "Track", "Track 2", "Track 02b", "Track 2b", "Track 10", "Track 99999999999999999999999", "track 1"}, in)
+	require.Zero(t, naturalOrder("a1", "a1"))
 }

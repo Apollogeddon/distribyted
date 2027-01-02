@@ -167,3 +167,10 @@ func TestValidate_RouteSaveFolder(t *testing.T) {
 	require.ErrorContains(t, validate(folder), "torrent.save_folders")
 	require.Equal(t, map[string]string{"films": folder}, SaveFolders([]*Route{{Name: "films", SaveFolder: folder + "/"}, {Name: "streams"}}))
 }
+
+func TestValidate_Archives(t *testing.T) {
+	routes := []*Route{{Name: "films"}, {Name: "books", Archives: ArchivesAsFolders}, {Name: "roms", Archives: ArchivesAsFiles}}
+	require.NoError(t, validateArchives(routes))
+	require.Equal(t, []string{"roms"}, RoutesWithArchivesAsFiles(routes))
+	require.ErrorContains(t, validateArchives([]*Route{{Name: "roms", Archives: "zip"}}), `routes "roms": archives "zip": use folders or files`)
+}

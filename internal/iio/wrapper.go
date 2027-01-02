@@ -1,6 +1,7 @@
 package iio
 
 import (
+	"errors"
 	"io"
 	"sync"
 )
@@ -40,6 +41,11 @@ func (r *seekerWrapper) Read(p []byte) (int, error) {
 
 	n, err := r.ReadAt(p, r.pos)
 	r.pos += int64(n)
+	// the end comes with the next read, as a file's does: the RAR reader takes one that came with
+	// data for the next part's
+	if n > 0 && errors.Is(err, io.EOF) {
+		err = nil
+	}
 
 	return n, err
 }

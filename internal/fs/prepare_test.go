@@ -20,10 +20,14 @@ func TestPieceSync_StartRanges(t *testing.T) {
 	// its last 8 MiB end at 1064 MiB, in piece 66
 	require.Equal(t, [2]int{66, 67}, r[1])
 
-	// a file smaller than both is all of its pieces, twice
+	// a small file needs less of each, or a library of them would be downloaded whole
+	s = &pieceSync{offset: 0, length: 30 * mib, pieceLen: 2 * mib}
+	require.Equal(t, [2][2]int{{0, 2}, {14, 15}}, s.startRanges())
+
+	// one smaller than both is all of its pieces
 	s = &pieceSync{offset: 0, length: 3 * mib, pieceLen: 2 * mib}
 	r = s.startRanges()
-	require.Equal(t, [2][2]int{{0, 2}, {0, 2}}, r)
+	require.Equal(t, [2][2]int{{0, 2}, {1, 2}}, r)
 
 	s = &pieceSync{offset: 5, length: 0, pieceLen: 2 * mib}
 	r = s.startRanges()

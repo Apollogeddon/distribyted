@@ -118,7 +118,9 @@ type Service struct {
 	torrentAddedListeners   []func(string)
 	onLinkAdded             func(string, string)
 	// nextEpisode gets the episode after a nearly finished one ready (PrepareNextEpisodes)
-	nextEpisode   func(route, path string, lead int64)
+	nextEpisode func(route, path string, lead int64)
+	// plainArchives are the routes that show archives as files
+	plainArchives map[string]bool
 	onLinkRemoved func(string)
 
 	loaders []loader.Loader
@@ -213,6 +215,7 @@ func NewService(loaders []loader.Loader, db loader.LoaderAdder, stats *Stats, c 
 		dhtSearches:            make(map[string]bool),
 		loadFailed:             make(map[string]bool),
 		adding:                 make(map[string][]*pendingAdd),
+		plainArchives:          make(map[string]bool),
 	}
 
 	// both loops read stats, which some callers, tests among them, don't give
@@ -736,6 +739,16 @@ func (s *Service) OnTorrentRemoved(f func(string)) {
 	s.torrentRemovedListeners = append(s.torrentRemovedListeners, f)
 }
 
+// ShowArchivesAsFiles has routes show a .zip, .rar or .7z as the file it is, not as a folder of
+// what's in it. Call it before Load.
+func (s *Service) ShowArchivesAsFiles(routes ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range routes {
+		s.plainArchives[r] = true
+	}
+}
+
 func (s *Service) addRoute(r string) {
 	s.s.AddRoute(r)
 
@@ -751,6 +764,9 @@ func (s *Service) addRoute(r string) {
 		tfs.OnReadStart(s.offerPeersOnRead)
 		tfs.OnEvicted(s.offerPeersOnEviction)
 		tfs.OnNearEnd(func(hash, p string, lead int64) { s.nearEnd(r, hash, p, lead) })
+		if s.plainArchives[r] {
+			tfs.ShowArchivesAsFiles()
+		}
 		s.fss[folder] = tfs
 		listeners = append(listeners, s.routeAddedListeners...)
 	}

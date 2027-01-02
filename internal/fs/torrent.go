@@ -32,6 +32,7 @@ type TorrentFS struct {
 	unlisted map[string]map[string]bool
 	// hidden has the torrents with files whose names another torrent had first. Guarded by mu.
 	hidden          map[string]bool
+	folders         map[string]folderFiles // the files of each torrent shown, for its split archives
 	readTimeout     int
 	responsiveReads bool
 	log             zerolog.Logger
@@ -39,12 +40,21 @@ type TorrentFS struct {
 	onReadStart     func(hash string)
 	onEvicted       func(hash string)
 	onNearEnd       func(hash, path string, lead int64)
+	plainArchives   bool
+}
+
+// ShowArchivesAsFiles shows each .zip, .rar and .7z as the file it is instead of a folder, here
+// and wherever it's linked to. Like OnReadStart, it must be called before AddTorrent.
+func (fs *TorrentFS) ShowArchivesAsFiles() {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	fs.plainArchives = true
 }
 
 // OnNearEnd registers a callback fired, once per run of play, when a read reaches nearEndPercent
 // of a file of at least minNearEndFile, having played through minPlayedPercent of it: an
 // episode that's nearly over, whose next one should be got ready, its first lead bytes
-// (LeadFor). Like OnReadStart, it must be called before AddTorrent.
+// (LeadFor). A smaller file counts once readThroughPercent of it was read. Like OnReadStart, it must be called before AddTorrent.
 func (fs *TorrentFS) OnNearEnd(f func(hash, path string, lead int64)) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
@@ -89,6 +99,7 @@ func NewTorrent(readTimeout int, responsiveReads bool) *TorrentFS {
 		waiting:         make(map[string]chan struct{}),
 		unlisted:        make(map[string]map[string]bool),
 		hidden:          make(map[string]bool),
+		folders:         make(map[string]folderFiles),
 		readTimeout:     readTimeout,
 		responsiveReads: responsiveReads,
 		log:             dlog.Logger("torrent-fs"),
@@ -133,6 +144,12 @@ func (fs *TorrentFS) addFiles(t Torrent) {
 	ih := t.InfoHash().HexString()
 	delete(fs.hidden, ih)
 	taken := 0
+	folders := fs.folders[ih]
+	if folders == nil {
+		folders = folderFiles{}
+		fs.folders[ih] = folders
+	}
+	var added []*torrentFile
 	for _, file := range t.Files() {
 		if f, ok := fs.s.Owned(file.Path()); ok {
 			// its own file is there already when an app adds the same torrent again
@@ -140,6 +157,9 @@ func (fs *TorrentFS) addFiles(t Torrent) {
 				taken++
 			}
 			continue
+		}
+		if folders.has(file.Path()) {
+			continue // the torrent names it twice
 		}
 		tf := &torrentFile{
 			hash:        ih,
@@ -157,12 +177,18 @@ func (fs *TorrentFS) addFiles(t Torrent) {
 			pieces:      newPieceSync(file),
 			log:         fs.log.With().Str(dlog.KeyPath, file.Path()).Logger(),
 		}
+		tf.plainArchives = fs.plainArchives
 		if tf.pieces != nil {
 			tf.readahead = readaheadFor(tf.pieces.pieceLen)
 		}
 		tf.SetIno(HashIno(ih + file.Path()))
-		if err := fs.s.Add(tf, file.Path()); err != nil {
-			fs.log.Error().Err(err).Str(dlog.KeyPath, file.Path()).Msg("failed to register file in storage")
+		tf.siblings = folders.add(tf)
+		added = append(added, tf)
+	}
+	// once all are known, as an archive looks for its other parts among them
+	for _, tf := range added {
+		if err := fs.s.Add(tf, tf.path); err != nil {
+			fs.log.Error().Err(err).Str(dlog.KeyPath, tf.path).Msg("failed to register file in storage")
 		}
 	}
 	if taken > 0 {
@@ -192,6 +218,7 @@ func (fs *TorrentFS) RemoveTorrent(h string) {
 	}
 	delete(fs.unlisted, h)
 	delete(fs.hidden, h)
+	delete(fs.folders, h)
 	fs.mu.Unlock()
 
 	fs.s.RemoveByHash(h)
@@ -758,6 +785,10 @@ type torrentFile struct {
 	asked atomic.Int32
 	// askedLead is the Request.Lead last asked for
 	askedLead atomic.Int64
+	// siblings are the files of its folder, itself among them (volumes.go)
+	siblings *siblings
+	// plainArchives is set where archives are shown as files (ShowArchivesAsFiles)
+	plainArchives bool
 	// run is the file's run of reads across its handles (activity.go)
 	run fileRun
 	log zerolog.Logger

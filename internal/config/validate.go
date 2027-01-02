@@ -42,7 +42,7 @@ func Validate(r *Root) error {
 		return err
 	}
 
-	return errors.Join(validateNumbers(r), validateSaveFolders(r))
+	return errors.Join(validateNumbers(r), validateSaveFolders(r), validateArchives(r.Routes))
 }
 
 // validateSaveFolders rejects a route that saves to a folder torrents can't be saved to.
@@ -61,6 +61,29 @@ func validateSaveFolders(r *Root) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func validateArchives(routes []*Route) error {
+	var errs []error
+	for _, rt := range routes {
+		switch rt.Archives {
+		case "", ArchivesAsFolders, ArchivesAsFiles:
+		default:
+			errs = append(errs, fmt.Errorf("routes %q: archives %q: use folders or files", rt.Name, rt.Archives))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// RoutesWithArchivesAsFiles are the names of the routes that show archives as files.
+func RoutesWithArchivesAsFiles(routes []*Route) []string {
+	var out []string
+	for _, rt := range routes {
+		if rt.Archives == ArchivesAsFiles {
+			out = append(out, rt.Name)
+		}
+	}
+	return out
 }
 
 // SaveFolders is where each route that saves its torrents to disk does, by route.

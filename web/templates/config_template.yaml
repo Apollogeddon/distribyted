@@ -136,6 +136,8 @@ log:
 # List of folders where torrents will be mounted as a filesystem.
 routes:
   - name: multimedia
+    # Show a .zip, .rar or .7z as the file it is, instead of as a folder of what's in it:
+    # archives: files
     # Adding a folder will load all torrents on it:
     # torrent_folder: "/path/to/torrent/folder"
     torrents:

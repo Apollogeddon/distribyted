@@ -385,6 +385,8 @@ func load(configPath string, o overrides) error {
 		tm,
 	)
 
+	ts.ShowArchivesAsFiles(config.RoutesWithArchivesAsFiles(conf.Routes)...)
+
 	fusePath := "/distribyted-data/mount"
 	if conf.Fuse != nil && conf.Fuse.Path != "" {
 		fusePath = conf.Fuse.Path

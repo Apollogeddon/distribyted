@@ -134,7 +134,16 @@ type Route struct {
 	// SaveFolder is where the files of every torrent that's added to the route from then on are
 	// saved, in or under one of torrent.save_folders. With none, the route streams.
 	SaveFolder string `yaml:"save_folder,omitempty"`
+	// Archives is how the route shows a .zip, .rar or .7z: as a folder of what's in it
+	// (ArchivesAsFolders, the default) or as the file it is (ArchivesAsFiles).
+	Archives string `yaml:"archives,omitempty"`
 }
+
+// The values of Route.Archives.
+const (
+	ArchivesAsFolders = "folders"
+	ArchivesAsFiles   = "files"
+)
 
 type Server struct {
 	Name            string   `yaml:"name"`

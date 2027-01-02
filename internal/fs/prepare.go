@@ -12,7 +12,20 @@ const (
 	prepareStart = 32 * 1024 * 1024
 	// prepareEnd is how much of its end is: the index a player looks for there.
 	prepareEnd = 8 * 1024 * 1024
+	// A file under smallFile, a book, a song or a comic, opens with less, and prepared as a
+	// film is it would be downloaded whole: thousands of them, for a library of those.
+	smallFile         = 64 * 1024 * 1024
+	prepareSmallStart = 4 * 1024 * 1024
+	prepareSmallEnd   = 1024 * 1024
 )
+
+// prepared is how much of the start and end of a file size bytes long is downloaded.
+func prepared(size int64) (start, end int64) {
+	if size < smallFile {
+		return prepareSmallStart, prepareSmallEnd
+	}
+	return prepareStart, prepareEnd
+}
 
 // Preparation is how much of a file was asked for ahead of a read.
 type Preparation int32
@@ -69,8 +82,8 @@ type Readiness struct {
 	Size int64
 	// Cached is how many of its bytes are in the cache.
 	Cached int64
-	// Start and End report whether the parts a player reads first, its first prepareStart
-	// bytes and last prepareEnd, are all in the cache.
+	// Start and End report whether the parts a player reads first (prepared) are all in the
+	// cache.
 	Start, End bool
 	// Asked is how much was last asked for (Prepare), and Lead, for PrepareLead, how many
 	// bytes of the start.
@@ -108,24 +121,24 @@ func (s *pieceSync) pieceRange(off, n int64) (begin, end int) {
 	return s.pieceAt(off), s.pieceAt(stop-1) + 1
 }
 
-// startRanges are the pieces holding a file's first prepareStart bytes, and its last
-// prepareEnd; they overlap for a small file.
+// startRanges are the pieces holding the parts of a file's start and end that are prepared; they
+// can overlap.
 func (s *pieceSync) startRanges() [2][2]int {
-	b1, e1 := s.pieceRange(0, prepareStart)
-	b2, e2 := s.pieceRange(s.length-prepareEnd, prepareEnd)
+	start, end := prepared(s.length)
+	b1, e1 := s.pieceRange(0, start)
+	b2, e2 := s.pieceRange(s.length-end, end)
 	return [2][2]int{{b1, e1}, {b2, e2}}
 }
 
 // leadRanges are the pieces holding a file's first lead bytes, at least one piece, and its
-// last prepareEnd bytes.
+// prepared end.
 func (s *pieceSync) leadRanges(lead int64) [2][2]int {
 	b1, e1 := s.pieceRange(0, max(lead, 1))
 	return [2][2]int{{b1, e1}, s.startRanges()[1]}
 }
 
-// StartPieces are the pieces [begin, end) holding the first prepareStart and last prepareEnd
-// bytes of a file at offset in a torrent of pieceLen pieces: what a player reads before it
-// shows a frame.
+// StartPieces are the pieces [begin, end) holding the prepared start and end of a file at offset
+// in a torrent of pieceLen pieces: what a player reads before it shows a frame.
 func StartPieces(offset, length, pieceLen int64) [2][2]int {
 	if length <= 0 || pieceLen <= 0 {
 		return [2][2]int{}
