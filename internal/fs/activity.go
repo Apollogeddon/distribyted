@@ -429,7 +429,9 @@ func Playback() (playing, hungry bool) {
 			continue
 		}
 		// cachedAhead counts only so many pieces, which very small ones reach first
-		need := min(r.h.currentReadahead(), s.length-pos, maxAheadPieces/2*s.pieceLen)
+		// enough for the next piece to come in time: the rest of what's downloaded ahead of play
+		// can wait its turn, or a slow torrent would hold everything off for as long as it plays
+		need := min(r.h.currentReadahead(), r.a.file.readaheadLen(), s.length-pos, maxAheadPieces/2*s.pieceLen)
 		if (waiting >= hungryAfter || s.cachedAhead(pos) < need) && s.t.Stats().ActivePeers > 0 {
 			return true, true
 		}
