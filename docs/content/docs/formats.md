@@ -50,3 +50,8 @@ That's the case for an emulator's saves and for a Calibre library.
   for when it's opened.
 - **Archives in many parts.** Opening one the first time reads the start of every part.
 - **Large compressed archives.** A file deep inside is extracted from its start up to what's read.
+
+## What doesn't open
+
+- **Archives with a password**, and zips packed with bzip2. Show those as files with `archives: files`, and open them in an
+  app that can.
